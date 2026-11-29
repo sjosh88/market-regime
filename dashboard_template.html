@@ -231,23 +231,23 @@ $("asof").textContent=D.asof_pretty; $("gen").textContent="Last updated "+D.gene
   const w=D.swing, el=$("swing");
   const map={"SWING OK":C.green,"CAUTION":C.amber,"NO SWINGS":C.red};
   const col=map[w.state]; el.style.setProperty("--vc",col);
-  const row=c=>`<div class="cond"><div class="badge ${c.ok?"pass":"fail"}">${c.ok?"PASS":"FAIL"}</div><div class="ct">${c.a==="Close"?"Close":c.a+" EMA"} ${c.ok?"above":"below"} ${c.b} EMA</div>
-    <div class="cv">${nf(c.va)} vs ${nf(c.vb)} &middot; gap <span class="${c.ok?"green":"red"}">${sg(c.gap,2,"%")}</span></div></div>`;
+  const row=c=>`<div class="cond"><div class="badge ${c.ok?"pass":"fail"}">${c.ok?"PASS":"FAIL"}</div><div class="ct">${c.a==="Close"?"Close":c.a+" EMA"} ${c.ok?"above":"below"} ${c.b} EMA${c.band?' <span class="tag">holding</span>':""}</div>
+    <div class="cv">${nf(c.va)} vs ${nf(c.vb)} &middot; gap <span class="${c.gap>0?"green":"red"}">${sg(c.gap,2,"%")}</span>${c.buf!=null?` (on &gt; +${c.buf}% / off &lt; -${c.buf}%)`:""}</div></div>`;
   const vixRow=c=>!c?`<div class="cond"><div class="badge fail">N/A</div><div class="ct">VIX data unavailable</div><div class="cv">Condition excluded</div></div>`:
-    `<div class="cond"><div class="badge ${c.ok?"pass":"fail"}">${c.ok?"PASS":"FAIL"}</div><div class="ct">VIX close ${c.ok?"below":"at or above"} ${nf(c.limit,0)}</div>
-    <div class="cv">${nf(c.vix)} vs ${nf(c.limit,2)} &middot; distance <span class="${c.ok?"green":"red"}">${sg(c.dist,2)}</span> pts</div></div>`;
+    `<div class="cond"><div class="badge ${c.ok?"pass":"fail"}">${c.ok?"PASS":"FAIL"}</div><div class="ct">VIX ${c.ok?"below":"above"} limit${c.band?' <span class="tag">holding</span>':""}</div>
+    <div class="cv">VIX ${nf(c.vix)} (on &lt;${nf(c.on,0)} / off &gt;${nf(c.off,0)})</div></div>`;
   const dd=new Date(w.since+"T12:00:00").toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"});
   const txt={"SWING OK":"All conditions pass. Trend structure supports holding swing positions for weeks.","CAUTION":"Some conditions pass, but not all. Size down or wait for all to pass.","NO SWINGS":"None of the conditions pass. Trend structure does not support multi-week swings."}[w.state];
   el.innerHTML=`<h2>QQQ Swing Filter <span class="pts mute">${w.fast}/${w.mid}/${w.slow} EMA</span></h2>
-   <div class="name">${w.state}</div><div class="risk">${w.npass} of ${w.nconds} passing</div>
+   <div class="name">${w.state}</div><div class="risk">${w.npass} of ${w.nconds} passing</div>${w.raw_state!==w.state?`<div class="note-box" style="margin:10px 0 0">Raw: ${w.raw_state}, confirming ${w.pending}/${w.confirm}</div>`:""}
    <div class="sub" style="margin:10px 0 8px">${txt}</div>
    ${row(w.c0)}${row(w.c1)}${row(w.c2)}${vixRow(w.c3)}
    <div class="meta-row" style="margin-top:6px">
-     <div><div class="k">Days in this state</div><div class="v">${w.days}</div></div>
+     <div><div class="k">Days in confirmed state</div><div class="v">${w.days}</div></div>
      <div><div class="k">${w.prev?"Flipped to this state":"In this state since"}</div><div class="v">${dd}</div></div>
      ${w.prev?`<div><div class="k">Previous state</div><div class="v" style="color:${map[w.prev]}">${w.prev}</div></div>`:""}
    </div>
-   <div class="sub" style="margin-top:8px">Separate from the composite score. QQQ close ${nf(w.close)}. Days are trading days.</div>`;
+   <div class="sub" style="margin-top:8px">Separate from the composite score. QQQ close ${nf(w.close)}. Days are trading days. Noise filters (buffers and ${w.confirm}-day confirmation) are explained under Rules &amp; data.</div>`;
 })();
 
 /* contribution */
@@ -343,6 +343,7 @@ rows("Breadth","breadth"); rows("Risk appetite","risk");
   const v=D.verdict;
   $("howto").innerHTML=`<p style="margin:0 0 8px">Every indicator below gets a signal between -1 (bearish) and +1 (bullish). Signal &times; weight gives its points. Weights add to ${D.weights_total}, so the composite runs from -100 to +100. If a series is missing, its weight is removed and the rest are rescaled.</p>
   <p style="margin:0 0 8px">The headline score is the <b>3-day average</b> of the daily composite, to avoid one-day flips. Regime bands: ${D.bands.map(b=>`<b style="color:${b.color}">${b.name}</b> ${b.min<=-100?"below -40":(b.min===40?"&ge; +40":"&ge; "+(b.min>0?"+":"")+b.min)} (${b.risk})`).join(" &middot; ")}.</p>
+  <p style="margin:0 0 8px"><b>QQQ Swing Filter rules:</b> four conditions: close above 20 EMA, 10 EMA above 20 EMA, 20 EMA above 50 EMA, VIX low. To cut false flips, two use a buffer that holds the previous result in between: close vs 20 EMA turns PASS above +0.5% and FAIL below -0.5%; VIX turns PASS below 19 and FAIL above 21. The raw state is SWING OK (4 of 4), NO SWINGS (0 of 4) or CAUTION (1-3). The displayed verdict changes only after the raw state holds the new value for 2 closes in a row. Days in state and the flip date use the confirmed verdict. It is separate from the composite score.</p>
   <p style="margin:0">Weights: Trend 40, Volatility 20, Breadth 10, Risk appetite 20, Macro 10. Gold and oil are shown for context but not scored. Thresholds are simple rules of thumb, not optimized to past returns.</p>`;
   $("rulesTbl").innerHTML="<tr><th>Group</th><th>Indicator</th><th>Weight</th><th>Rule</th></tr>"+D.components.map(c=>`<tr><td>${c.group}</td><td>${c.label}</td><td>${c.weight}</td><td>${c.rule}</td></tr>`).join("");
 })();

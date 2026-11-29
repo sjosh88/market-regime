@@ -23,7 +23,10 @@ SPARK_DAYS = 120
 STALE_DAYS = 5
 # QQQ swing filter lengths (EMAs). Change here if needed.
 SWING_FAST, SWING_MID, SWING_SLOW = 10, 20, 50
-SWING_VIX_MAX = 20.0   # VIX daily close must be below this
+SWING_VIX_ON, SWING_VIX_OFF = 19.0, 21.0  # VIX hysteresis: PASS below ON, FAIL above OFF, else hold previous state
+PRICE_BUFFER_PCT = 0.5   # close vs 20 EMA hysteresis: PASS above +0.5%, FAIL below -0.5%, else hold previous state
+CONFIRM_DAYS = 2         # displayed swing state changes only after the raw state holds the new value this many closes in a row
+SWING_SETTLE = 150       # bars skipped at the start of history so the slow EMA is warmed up
 
 # ticker -> (label, fallbacks)
 UNIVERSE = {
@@ -114,6 +117,28 @@ def nz(v):
 
 def ser(s, nd=4):
     return [None if (pd.isna(v)) else round(float(v), nd) for v in s]
+
+
+def hysteresis(on, off, init=False):
+    """Boolean series that turns True when `on` is True, False when `off` is True, otherwise holds its previous value."""
+    out, cur = [], bool(init)
+    for a, b in zip(on.values, off.values):
+        if a: cur = True
+        elif b: cur = False
+        out.append(cur)
+    return pd.Series(out, index=on.index)
+
+
+def confirm_state(raw, n):
+    """Displayed state changes only after `raw` shows the new value n closes in a row."""
+    out, cur, cand, cnt = [], raw.iloc[0], None, 0
+    for r in raw.values:
+        if r == cur: cand, cnt = None, 0
+        else:
+            cand, cnt = (r, cnt + 1) if r == cand else (r, 1)
+            if cnt >= n: cur, cand, cnt = r, None, 0
+        out.append(cur)
+    return pd.Series(out, index=raw.index)
 
 
 def main():
@@ -313,31 +338,39 @@ def main():
     )
     # ---- QQQ swing filter (separate from the composite score) ----
     ef, em, es = ema(qqq, SWING_FAST), ema(qqq, SWING_MID), ema(qqq, SWING_SLOW)
-    ok_df = ((ef > em) & (em > es)).where(es.notna() & qqq.notna())
-    c0, c1, c2 = (qqq > em), (ef > em), (em > es)
+    pct20 = (qqq / em - 1) * 100
+    c0 = hysteresis(pct20 > PRICE_BUFFER_PCT, pct20 < -PRICE_BUFFER_PCT, init=pct20.iloc[0] > 0)   # buffered close vs 20 EMA
+    c1, c2 = (ef > em), (em > es)
     has_vix = "^VIX" in P
-    vx = P["^VIX"] if has_vix else None  # already aligned to QQQ/SPY dates, last value carried forward (max 5 days)
-    c3 = (vx < SWING_VIX_MAX) if has_vix else None
+    vx = P["^VIX"] if has_vix else None  # aligned to QQQ/SPY dates, last value carried forward (max 5 days)
+    c3 = hysteresis(vx < SWING_VIX_ON, vx > SWING_VIX_OFF, init=(vx.bfill().iloc[0] < (SWING_VIX_ON + SWING_VIX_OFF) / 2)) if has_vix else None
     nconds = 4 if has_vix else 3
     npass = c0.astype(int) + c1.astype(int) + c2.astype(int) + (c3.astype(int) if has_vix else 0)
-    if has_vix: npass = npass.where(vx.notna())
-    state = npass.dropna().map(lambda n: "SWING OK" if n == nconds else ("NO SWINGS" if n == 0 else "CAUTION"))
-    state = state.iloc[SWING_SLOW * 3:]  # let the slow EMA settle
+    lab = lambda n: "SWING OK" if n == nconds else ("NO SWINGS" if n == 0 else "CAUTION")
+    raw_state = npass.map(lab)
+    conf = confirm_state(raw_state, CONFIRM_DAYS).iloc[SWING_SETTLE:]   # confirmed (displayed) state
+    raw_state = raw_state.iloc[SWING_SETTLE:]
     runlen = 1
-    for i in range(len(state) - 2, -1, -1):
-        if state.iloc[i] == state.iloc[-1]: runlen += 1
+    for i in range(len(conf) - 2, -1, -1):
+        if conf.iloc[i] == conf.iloc[-1]: runlen += 1
         else: break
-    flip_date = state.index[-runlen]
-    prev_state = state.iloc[-runlen - 1] if len(state) > runlen else None
+    flip_date = conf.index[-runlen]
+    prev_state = conf.iloc[-runlen - 1] if len(conf) > runlen else None
+    pending = 0
+    if raw_state.iloc[-1] != conf.iloc[-1]:
+        while pending < len(raw_state) and raw_state.iloc[-1 - pending] == raw_state.iloc[-1]: pending += 1
     def cond(a, b, la, lb):
         va, vb = float(a.iloc[last]), float(b.iloc[last])
         return dict(a=la, b=lb, va=va, vb=vb, gap=(va / vb - 1) * 100, ok=bool(va > vb))
+    d0 = cond(qqq, em, "Close", SWING_MID); d0["ok"] = bool(c0.iloc[last])
+    d0.update(band=bool(abs(pct20.iloc[last]) <= PRICE_BUFFER_PCT), buf=PRICE_BUFFER_PCT)
     swing = dict(fast=SWING_FAST, mid=SWING_MID, slow=SWING_SLOW, close=float(qqq.iloc[last]),
-                 c0=cond(qqq, em, "Close", SWING_MID), c1=cond(ef, em, SWING_FAST, SWING_MID), c2=cond(em, es, SWING_MID, SWING_SLOW),
-                 c3=(dict(vix=float(vx.iloc[last]), limit=SWING_VIX_MAX, dist=float(vx.iloc[last] - SWING_VIX_MAX), ok=bool(vx.iloc[last] < SWING_VIX_MAX),
-                          asof=meta["^VIX"]["last"]) if has_vix and not pd.isna(vx.iloc[last]) else None),
-                 nconds=nconds, npass=int(npass.dropna().iloc[-1]), state=state.iloc[-1], days=runlen, since=flip_date.strftime("%Y-%m-%d"), prev=prev_state,
-                 trading_days_note="Trading days in the current state, counting the as-of day.")
+                 c0=d0, c1=cond(ef, em, SWING_FAST, SWING_MID), c2=cond(em, es, SWING_MID, SWING_SLOW),
+                 c3=(dict(vix=float(vx.iloc[last]), on=SWING_VIX_ON, off=SWING_VIX_OFF, ok=bool(c3.iloc[last]),
+                          band=bool(SWING_VIX_ON <= vx.iloc[last] <= SWING_VIX_OFF), asof=meta["^VIX"]["last"]) if has_vix and not pd.isna(vx.iloc[last]) else None),
+                 nconds=nconds, npass=int(npass.iloc[last]), state=conf.iloc[-1], raw_state=raw_state.iloc[-1], pending=pending, confirm=CONFIRM_DAYS,
+                 days=runlen, since=flip_date.strftime("%Y-%m-%d"), prev=prev_state,
+                 trading_days_note="Trading days in the current confirmed state, counting the as-of day.")
     if swing["c3"] is None and has_vix: swing["nconds"] = 3
     if not has_vix: gaps.append("VIX unavailable: QQQ swing filter uses 3 conditions only.")
     chart["ema10"] = ser(ef.iloc[sl], 2); chart["ema50"] = ser(es.iloc[sl], 2)
