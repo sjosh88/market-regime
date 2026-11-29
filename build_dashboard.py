@@ -313,9 +313,9 @@ def main():
     # ---- QQQ swing filter (separate from the composite score) ----
     ef, em, es = ema(qqq, SWING_FAST), ema(qqq, SWING_MID), ema(qqq, SWING_SLOW)
     ok_df = ((ef > em) & (em > es)).where(es.notna() & qqq.notna())
-    c1, c2 = (ef > em), (em > es)
-    npass = (c1.astype(int) + c2.astype(int))
-    state = npass.map({2: "SWING OK", 1: "CAUTION", 0: "NO SWINGS"})
+    c0, c1, c2 = (qqq > em), (ef > em), (em > es)
+    npass = c0.astype(int) + c1.astype(int) + c2.astype(int)
+    state = npass.map(lambda n: "SWING OK" if n == 3 else ("NO SWINGS" if n == 0 else "CAUTION"))
     state = state.iloc[SWING_SLOW * 3:]  # let the slow EMA settle
     runlen = 1
     for i in range(len(state) - 2, -1, -1):
@@ -327,8 +327,8 @@ def main():
         va, vb = float(a.iloc[last]), float(b.iloc[last])
         return dict(a=la, b=lb, va=va, vb=vb, gap=(va / vb - 1) * 100, ok=bool(va > vb))
     swing = dict(fast=SWING_FAST, mid=SWING_MID, slow=SWING_SLOW, close=float(qqq.iloc[last]),
-                 c1=cond(ef, em, SWING_FAST, SWING_MID), c2=cond(em, es, SWING_MID, SWING_SLOW),
-                 state=state.iloc[-1], days=runlen, since=flip_date.strftime("%Y-%m-%d"), prev=prev_state,
+                 c0=cond(qqq, em, "Close", SWING_MID), c1=cond(ef, em, SWING_FAST, SWING_MID), c2=cond(em, es, SWING_MID, SWING_SLOW),
+                 npass=int(npass.iloc[last]), state=state.iloc[-1], days=runlen, since=flip_date.strftime("%Y-%m-%d"), prev=prev_state,
                  trading_days_note="Trading days in the current state, counting the as-of day.")
     chart["ema10"] = ser(ef.iloc[sl], 2); chart["ema50"] = ser(es.iloc[sl], 2)
     # regime history stats
