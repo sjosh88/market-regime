@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Market Regime Dashboard</title>
+<style>
+:root{
+  --bg:#0a0e14; --panel:#111823; --panel2:#0d141d; --line:#1e2a3a; --text:#e6edf5; --mute:#8696aa; --dim:#5b6b80;
+  --green:#22c55e; --amber:#f59e0b; --orange:#f97316; --red:#ef4444; --blue:#38bdf8;
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font-family:var(--sans);font-size:14px;line-height:1.45}
+body{background:radial-gradient(1200px 500px at 15% -10%, #12233a55, transparent 60%), var(--bg)}
+.wrap{max-width:1440px;margin:0 auto;padding:20px 20px 60px}
+header.top{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:flex-end;justify-content:space-between;margin-bottom:18px}
+h1{font-size:20px;margin:0;letter-spacing:.3px;font-weight:700}
+h1 span{color:var(--blue)}
+.sub{color:var(--mute);font-size:12px;margin-top:3px}
+.asof{text-align:right}
+.asof .lbl{font-size:11px;color:var(--mute);text-transform:uppercase;letter-spacing:1.2px}
+.asof .date{font-family:var(--mono);font-size:20px;font-weight:700;color:var(--text)}
+.asof .gen{font-size:11px;color:var(--dim)}
+.grid{display:grid;gap:16px}
+.g-hero{grid-template-columns:minmax(300px,1fr) minmax(340px,1.5fr)}
+.g-2{grid-template-columns:repeat(auto-fit,minmax(420px,1fr))}
+.g-tv{grid-template-columns:minmax(0,1.45fr) minmax(0,1fr)}
+.g-3{grid-template-columns:repeat(auto-fit,minmax(340px,1fr))}
+@media(max-width:900px){.g-hero,.g-2,.g-3,.g-tv{grid-template-columns:1fr}}
+.card{background:linear-gradient(180deg,var(--panel),var(--panel2));border:1px solid var(--line);border-radius:12px;padding:16px 18px;min-width:0}
+.card h2{font-size:12px;text-transform:uppercase;letter-spacing:1.3px;color:var(--mute);margin:0 0 12px;font-weight:600;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.card h2 .pts{font-family:var(--mono);letter-spacing:0;text-transform:none;font-size:12px}
+.section{margin:26px 0 10px;font-size:12px;text-transform:uppercase;letter-spacing:1.6px;color:var(--dim)}
+.mono{font-family:var(--mono)}
+.green{color:var(--green)}.amber{color:var(--amber)}.red{color:var(--red)}.orange{color:var(--orange)}.mute{color:var(--mute)}
+/* verdict */
+.verdict{border-width:1px;position:relative;overflow:hidden}
+.verdict::before{content:"";position:absolute;inset:0 0 auto 0;height:3px;background:var(--vc)}
+.verdict .name{font-size:34px;font-weight:800;line-height:1.1;color:var(--vc);letter-spacing:.3px}
+.verdict .risk{display:inline-block;margin-top:8px;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:700;letter-spacing:.8px;text-transform:uppercase;background:color-mix(in srgb,var(--vc) 16%,transparent);color:var(--vc);border:1px solid color-mix(in srgb,var(--vc) 45%,transparent)}
+.scorebig{display:flex;align-items:baseline;gap:10px;margin:16px 0 6px}
+.scorebig .n{font-family:var(--mono);font-size:44px;font-weight:700;color:var(--vc)}
+.scorebig .of{color:var(--mute);font-size:12px}
+.gauge{position:relative;height:14px;border-radius:7px;margin:22px 0 6px;background:linear-gradient(90deg,var(--red) 0 30%,var(--orange) 30% 50%,var(--amber) 50% 70%,var(--green) 70% 100%);opacity:.9}
+.gauge .tick{position:absolute;top:-4px;height:22px;width:1px;background:#0a0e1488}
+.gauge .needle{position:absolute;top:-7px;width:4px;height:28px;border-radius:2px;background:#fff;box-shadow:0 0 0 2px #0a0e14,0 0 10px #fff8;transform:translateX(-2px)}
+.gauge-lbl{display:flex;font-size:10px;color:var(--mute);font-family:var(--mono);position:relative;height:14px}
+.gauge-lbl span{position:absolute;transform:translateX(-50%)}
+.meta-row{display:flex;flex-wrap:wrap;gap:14px 22px;margin-top:16px;padding-top:12px;border-top:1px solid var(--line)}
+.meta-row .k{font-size:10px;text-transform:uppercase;letter-spacing:1px;color:var(--mute)}
+.meta-row .v{font-family:var(--mono);font-size:15px;font-weight:600}
+.note-box{margin-top:12px;padding:8px 10px;border-radius:8px;background:#f59e0b14;border:1px solid #f59e0b44;color:#fbd38d;font-size:12px}
+/* contribution */
+.grp{margin-bottom:12px}
+.grp .gh{display:flex;justify-content:space-between;font-size:12px;font-weight:600;margin-bottom:4px}
+.bar{position:relative;height:10px;background:#0b111a;border-radius:5px;border:1px solid var(--line)}
+.bar .mid{position:absolute;left:50%;top:-2px;bottom:-2px;width:1px;background:#3a4a60}
+.bar .fill{position:absolute;top:0;bottom:0;border-radius:4px}
+.crow{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(70px,1fr) 52px;gap:8px;align-items:center;font-size:12px;padding:2px 0;color:var(--mute)}
+.crow .l{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.crow .p{text-align:right;font-family:var(--mono)}
+.bar.sm{height:7px}
+/* tables */
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{font-size:10px;text-transform:uppercase;letter-spacing:1px;color:var(--mute);font-weight:600;text-align:right;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+#secTbl th:nth-child(2),#secTbl td:nth-child(2){text-align:left}
+#trendTbl td,#trendTbl th{padding:8px 6px}
+td{padding:8px;text-align:right;border-bottom:1px solid #16212f;font-family:var(--mono);white-space:nowrap}
+td:first-child{font-family:var(--sans);font-weight:600}
+tr:last-child td{border-bottom:none}
+.tscroll{overflow-x:auto}
+th.sort{cursor:pointer}th.sort:hover{color:var(--text)}
+th.sorted{color:var(--blue)}
+.chip{display:inline-block;padding:1px 8px;border-radius:999px;font-size:10px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;font-family:var(--sans);border:1px solid;white-space:nowrap}
+.chip.green{background:#22c55e18;border-color:#22c55e55}.chip.amber{background:#f59e0b18;border-color:#f59e0b55}.chip.red{background:#ef444418;border-color:#ef444455}.chip.orange{background:#f9731618;border-color:#f9731655}.chip.mute{background:#8696aa14;border-color:#8696aa44}
+/* indicator rows */
+.irow{display:grid;grid-template-columns:minmax(0,1fr) 92px auto;gap:10px;align-items:center;padding:9px 0;border-bottom:1px solid #16212f}
+.irow:last-child{border-bottom:none}
+.irow .t{font-weight:600;font-size:13px}
+.irow .d{font-size:11px;color:var(--mute);font-family:var(--mono);margin-top:1px}
+.irow .r{text-align:right;min-width:92px}
+.irow .r .v{font-family:var(--mono);font-weight:600;font-size:14px}
+svg.spark{display:block;width:92px;height:30px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.tile{background:#0b121b;border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.tile .tl{flex-wrap:wrap;font-size:10px;text-transform:uppercase;letter-spacing:1px;color:var(--mute);display:flex;justify-content:space-between;gap:6px}
+.tile .tv{font-family:var(--mono);font-size:20px;font-weight:700;margin:3px 0}
+.tile .tc{font-size:11px;font-family:var(--mono);color:var(--mute)}
+.tile svg.spark{width:100%;height:32px;margin-top:6px}
+.tag{font-size:9px;border:1px solid var(--line);border-radius:4px;padding:0 4px;color:var(--dim)}
+/* charts */
+.chart{width:100%;height:440px}
+.chart.sm{height:300px}
+.chart .fail{height:100%;display:flex;align-items:center;justify-content:center;text-align:center;color:var(--amber);border:1px dashed #f59e0b66;border-radius:8px;padding:20px}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:11px;color:var(--mute);margin:-4px 0 6px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.cdn{font-size:11px;color:var(--dim);margin-top:6px}
+/* rules */
+details{border:1px solid var(--line);border-radius:10px;padding:10px 14px;background:var(--panel2)}
+details+details{margin-top:8px}
+summary{cursor:pointer;font-weight:600;font-size:13px}
+.rules td,.rules th{font-family:var(--sans);white-space:normal;text-align:left}
+.rules td:nth-child(3){text-align:center;font-family:var(--mono)}
+.gaps li{margin:3px 0}
+footer{margin-top:30px;color:var(--dim);font-size:11px;border-top:1px solid var(--line);padding-top:12px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div>
+      <h1><span>&#9679;</span> Market Regime Dashboard</h1>
+      <div class="sub" id="subtitle">Composite score of trend, volatility, breadth, risk appetite and macro. Built for QQQ / SPY swing trading.</div>
+    </div>
+    <div class="asof">
+      <div class="lbl">Data as of (last close)</div>
+      <div class="date" id="asof">-</div>
+      <div class="gen" id="gen"></div>
+    </div>
+  </header>
+
+  <div class="grid g-hero">
+    <div class="card verdict" id="verdict"></div>
+    <div class="card" id="contrib"></div>
+  </div>
+
+  <div class="section">Charts</div>
+  <div class="grid">
+    <div class="card"><h2>QQQ price, 20 EMA / 50 SMA / 200 SMA, shaded by regime</h2>
+      <div class="legend" id="regLegend"></div><div id="chartQQQ" class="chart"></div></div>
+    <div class="card"><h2>Regime score history (3-day average of composite, -100 to +100)</h2><div id="chartScore" class="chart sm"></div>
+      <div class="cdn">Charts load Plotly from a CDN and need an internet connection. All tables, scores and sparklines work offline.</div></div>
+  </div>
+
+  <div class="section">Trend &amp; volatility</div>
+  <div class="grid g-tv">
+    <div class="card"><h2>Trend: SPY &amp; QQQ <span class="pts" id="ptsTrend"></span></h2><div class="tscroll" id="trendTbl"></div><div id="trendNote" class="sub" style="margin-top:8px"></div></div>
+    <div class="card"><h2>Volatility <span class="pts" id="ptsVol"></span></h2><div class="tiles" id="volTiles"></div></div>
+  </div>
+
+  <div class="section">Breadth, risk appetite &amp; macro</div>
+  <div class="grid g-3">
+    <div class="card"><h2>Breadth proxy <span class="pts" id="ptsBreadth"></span></h2><div id="breadth"></div></div>
+    <div class="card"><h2>Risk appetite <span class="pts" id="ptsRisk"></span></h2><div id="risk"></div></div>
+    <div class="card"><h2>Macro <span class="pts" id="ptsMacro"></span></h2><div class="tiles" id="macro" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))"></div></div>
+  </div>
+
+  <div class="section">Sector leadership</div>
+  <div class="card"><h2>11 SPDR sectors (click a column to sort). Rank = average of 1M and 3M return ranks</h2>
+    <div class="tscroll"><table id="secTbl"></table></div></div>
+
+  <div class="section">Rules &amp; data</div>
+  <details open><summary>How the score works</summary><div id="howto" style="margin-top:10px;color:var(--mute)"></div></details>
+  <details><summary>All rules and weights</summary><div class="tscroll" style="margin-top:10px"><table class="rules" id="rulesTbl"></table></div></details>
+  <details open><summary id="gapsSum">Data gaps</summary><div id="gaps" style="margin-top:10px;color:var(--mute)"></div></details>
+  <details><summary>Source series and last data date</summary><div class="tscroll" style="margin-top:10px"><table id="metaTbl"></table></div></details>
+
+  <footer>Data: Yahoo Finance via yfinance (split/dividend-adjusted closes), embedded in this file at build time. Regenerate with <span class="mono">python3 build_dashboard.py</span>. Rule-based context for discretionary decisions, not investment advice. Past regime labels do not predict future returns.</footer>
+</div>
+
+<script>
+const D=/*__DATA__*/null;
+</script>
+<script src="https://cdn.plot.ly/plotly-basic-2.35.2.min.js" onerror="window.__plotlyFailed=true"></script>
+<script>
+(function(){
+"use strict";
+const $=id=>document.getElementById(id);
+const C={green:"#22c55e",amber:"#f59e0b",orange:"#f97316",red:"#ef4444",blue:"#38bdf8",mute:"#8696aa",line:"#1e2a3a"};
+const nf=(v,d=2)=>v==null||isNaN(v)?"n/a":Number(v).toLocaleString("en-US",{minimumFractionDigits:d,maximumFractionDigits:d});
+const sg=(v,d=2,suf="")=>v==null||isNaN(v)?"n/a":(v>0?"+":v<0?"-":"")+nf(Math.abs(v),d)+suf;
+const cls=v=>v==null?"mute":v>0?"green":v<0?"red":"mute";
+const sigInfo=s=>s==null?["n/a","mute"]:s>=1?["Bullish","green"]:s>0?["Lean bull","green"]:s===0?["Neutral","amber"]:s>-1?["Lean bear","orange"]:["Bearish","red"];
+const bandColor=sc=>{for(const b of D.bands){if(sc>=b.min)return b.color}return C.red};
+const bandName=sc=>{for(const b of D.bands){if(sc>=b.min)return b.name}return "Bear"};
+const bandCol={}; D.bands.forEach(b=>bandCol[b.name]=b.color);
+const grp=n=>D.groups.find(g=>g.name===n);
+const comps=g=>D.components.filter(c=>c.group===g);
+
+function spark(arr,color,w=92,h=30){
+  const v=(arr||[]).filter(x=>x!=null); if(v.length<2) return '<svg class="spark"></svg>';
+  const mn=Math.min(...v),mx=Math.max(...v),rg=(mx-mn)||1,n=arr.length;
+  let pts=[];arr.forEach((x,i)=>{if(x==null)return;pts.push(((i/(n-1))*(w-4)+2).toFixed(1)+","+((1-(x-mn)/rg)*(h-6)+3).toFixed(1))});
+  const lx=pts[pts.length-1].split(",");
+  return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><polyline fill="none" stroke="${color}" stroke-width="1.5" stroke-linejoin="round" points="${pts.join(" ")}"/><circle cx="${lx[0]}" cy="${lx[1]}" r="2.2" fill="${color}"/></svg>`;
+}
+const chip=(t,c)=>`<span class="chip ${c}">${t}</span>`;
+const colHex=c=>C[c]||C.mute;
+
+/* header */
+$("asof").textContent=D.asof_pretty; $("gen").textContent="Last updated "+D.generated;
+
+/* verdict */
+(function(){
+  const v=D.verdict, pos=(v.score+100)/200*100;
+  const ticks=D.bands.filter(b=>b.min>-100).map(b=>`<div class="tick" style="left:${(b.min+100)/2}%"></div>`).join("");
+  const lbls=[-100,-40,0,40,100].map(x=>`<span style="left:${(x+100)/2}%">${x>0?"+"+x:x}</span>`).join("");
+  const d5=v.prev5==null?null:v.score-v.prev5, d20=v.prev20==null?null:v.score-v.prev20;
+  const sl=D.trend.every(t=>t.slope200>0);
+  let note="";
+  if((v.regime==="Bear"||v.regime==="Correction")&&sl) note=`<div class="note-box">Context: both 200 SMAs are still rising, so the long-term trend has not broken. This reading is driven by shorter-term trend, credit and risk-appetite weakness.</div>`;
+  if(v.regime==="Bull Trend"&&D.trend.some(t=>t.ext_atr>=3)) note=`<div class="note-box">Context: price is stretched (3+ ATR% above the 20 EMA). Trend is strong, but entries here carry extension risk.</div>`;
+  const dist=Object.entries(v.dist).sort((a,b)=>b[1]-a[1]).map(([k,x])=>`<span style="color:${bandCol[k]}">${k} ${x.toFixed(0)}%</span>`).join(" &middot; ");
+  const el=$("verdict"); el.style.setProperty("--vc",v.color);
+  el.innerHTML=`<h2>Overall regime</h2>
+   <div class="name">${v.regime}</div><div class="risk">${v.risk}</div>
+   <div class="scorebig"><div class="n">${sg(v.score,1)}</div><div class="of">composite score, scale -100 to +100 (raw today ${sg(v.raw,1)})</div></div>
+   <div class="gauge">${ticks}<div class="needle" style="left:${pos}%"></div></div><div class="gauge-lbl">${lbls}</div>
+   <div class="meta-row">
+     <div><div class="k">vs 5 days ago</div><div class="v ${cls(d5)}">${sg(d5,1)}</div></div>
+     <div><div class="k">vs 20 days ago</div><div class="v ${cls(d20)}">${sg(d20,1)}</div></div>
+     <div><div class="k">Days in regime</div><div class="v">${v.days_in_regime}</div></div>
+   </div>
+   <div class="sub" style="margin-top:10px">Share of time in each regime since ${v.histStart}: ${dist}</div>${note}`;
+})();
+
+/* contribution */
+(function(){
+  const bar=(pts,max,sm)=>{const half=Math.abs(pts)/max*50,col=pts>0?C.green:pts<0?C.red:C.mute;
+    return `<div class="bar ${sm?"sm":""}"><div class="mid"></div><div class="fill" style="background:${col};${pts>=0?"left:50%":"right:50%"};width:${half}%"></div></div>`};
+  let h=`<h2>What is driving the score <span class="pts mute">points add up to ${sg(D.verdict.raw,1)} today</span></h2>`;
+  D.groups.forEach(g=>{
+    h+=`<div class="grp"><div class="gh"><span>${g.name}</span><span class="mono ${cls(g.points)}">${sg(g.points,1)} <span class="mute">/ &plusmn;${nf(g.maxpoints,0)}</span></span></div>${bar(g.points,g.maxpoints,false)}`;
+    comps(g.name).forEach(c=>{ h+=`<div class="crow"><div class="l" title="${c.label}">${c.label}</div>${c.points==null?'<div class="mute">n/a</div>':bar(c.points,c.maxpoints,true)}<div class="p ${cls(c.points)}">${c.points==null?"n/a":sg(c.points,1)}</div></div>`});
+    h+=`</div>`;
+  });
+  if(D.excluded.length) h+=`<div class="note-box">Excluded (data unavailable): ${D.excluded.join(", ")}. Remaining weights are rescaled.</div>`;
+  $("contrib").innerHTML=h;
+  [["ptsTrend","Trend"],["ptsVol","Volatility"],["ptsBreadth","Breadth"],["ptsRisk","Risk appetite"],["ptsMacro","Macro"]].forEach(([id,n])=>{const g=grp(n); if(g) $(id).innerHTML=`<span class="${cls(g.points)}">${sg(g.points,1)}</span> <span class="mute">/ &plusmn;${nf(g.maxpoints,0)}</span>`});
+})();
+
+/* trend table */
+(function(){
+  const dc=v=>`<span class="${cls(v)}">${sg(v,2,"%")}</span>`;
+  let h=`<table><tr><th>Ticker</th><th>Close</th><th>20 EMA</th><th>50 SMA</th><th>200 SMA</th><th>200 slope (20d)</th><th>ATR%</th><th>Ext. vs 20 EMA</th></tr>`;
+  D.trend.forEach(t=>{
+    h+=`<tr><td>${t.tk}<div class="sub mono">1D ${sg(t.ret1d,2,"%")} &middot; 1M ${sg(t.ret1m,1,"%")}</div></td><td>${nf(t.close)}</td>
+    <td>${nf(t.ema20)}<br>${dc(t.d20)}</td><td>${nf(t.sma50)}<br>${dc(t.d50)}</td><td>${nf(t.sma200)}<br>${dc(t.d200)}</td>
+    <td>${dc(t.slope200)}<br>${chip(t.slope200>0.25?"Rising":t.slope200<-0.25?"Falling":"Flat",t.slope200>0.25?"green":t.slope200<-0.25?"red":"amber")}</td>
+    <td>${nf(t.atrp,2)}%</td><td><span class="${t.ext_atr>=3?"amber":cls(t.ext_atr)}">${sg(t.ext_atr,2,"x")}</span><br><span class="mute" style="font-size:11px">ATR%</span></td></tr>`;
+  });
+  $("trendTbl").innerHTML=h+"</table>";
+  const f=D.trend.map(t=>`${t.tk}: ${sg(t.hi52,1,"%")} from 52-week high`).join(" &middot; ");
+  $("trendNote").innerHTML=`Percent rows show distance of close from each average. "Ext." = (close / 20 EMA - 1) divided by ATR% (14d Wilder), i.e. how many ATR% above (+) or below (-) the 20 EMA. ${f}.`;
+})();
+
+/* volatility */
+(function(){
+  const v=D.vol, el=$("volTiles");
+  if(!v){el.innerHTML='<div class="mute">VIX data could not be fetched.</div>';return}
+  const cv=comps("Volatility"), by=id=>cv.find(c=>c.id===id);
+  const mk=(title,val,sub,spk,c)=>{const [t,col]=sigInfo(c?c.signal:null);
+    return `<div class="tile"><div class="tl"><span>${title}</span>${c?chip(t,col):""}</div><div class="tv">${val}</div><div class="tc">${sub}</div>${spark(spk,colHex(col))}</div>`};
+  let h=mk("VIX",nf(v.vix,2),`VIX3M ${v.vix3m==null?"n/a":nf(v.vix3m,2)}`,v.sparkVix,by("VIX"));
+  h+= v.ratio==null?`<div class="tile"><div class="tl"><span>VIX / VIX3M</span></div><div class="tv mute">n/a</div><div class="tc">VIX3M not available</div></div>`
+     : mk("VIX / VIX3M",nf(v.ratio,3),v.ratio>=1?"Inverted (front-month fear)":v.ratio>=0.9?"Flat to mildly contango":"Normal contango",v.sparkTerm,by("TERM"));
+  h+=mk("SPY ATR% (14d)",nf(v.atrp,2)+"%",v.atr_pctile==null?"":`${nf(v.atr_pctile,0)}th percentile of past year`,v.sparkAtr,by("ATR"));
+  el.innerHTML=h;
+})();
+
+/* component rows */
+function rows(g,el){
+  $(el).innerHTML=comps(g).map(c=>{
+    const [t,col]=sigInfo(c.signal);
+    const sub=c.aux!=null?`${sg(c.aux,2,"%")} vs 50 SMA`:"";
+    return `<div class="irow"><div><div class="t">${c.label}</div><div class="d">${sub||"&nbsp;"}</div></div>${spark(c.spark,colHex(col))}
+      <div class="r"><div class="v">${c.value==null?"n/a":nf(c.value,c.id==="TNX"?2:c.unit==="%"?2:4)}</div>${chip(t,col)}</div></div>`;
+  }).join("")||'<div class="mute">No data.</div>';
+}
+rows("Breadth","breadth"); rows("Risk appetite","risk");
+
+/* macro tiles */
+(function(){
+  $("macro").innerHTML=D.tiles.map(t=>{
+    if(!t.ok) return `<div class="tile"><div class="tl"><span>${t.label}</span></div><div class="tv mute">n/a</div><div class="tc">Could not be fetched</div></div>`;
+    const c=D.components.find(c=>({"^TNX":"TNX","DX-Y.NYB":"DXY","BTC-USD":"BTC"})[t.tk]===c.id);
+    const [tx,col]=c?sigInfo(c.signal):["info","mute"];
+    const d1=t.diff?sg(t.chg1d,2," pt"):sg(t.chg1d,2,"%"), m1=t.diff?sg(t.chg1m,2," pt"):sg(t.chg1m,1,"%");
+    const nm=t.used!==t.tk?` (${t.used})`:"";
+    return `<div class="tile"><div class="tl"><span>${t.label}${nm}</span>${c?chip(tx,col):'<span class="tag">info only</span>'}</div>
+     <div class="tv">${nf(t.value,t.fmt==="yield"?3:t.value>1000?0:2)}</div>
+     <div class="tc">1D ${d1} &middot; 1M ${m1}${t.vs50!=null?`<br>${sg(t.vs50,1,"%")} vs 50 SMA`:""}</div>${spark(t.spark,colHex(col==="mute"?"blue":col))}</div>`}).join("");
+})();
+
+/* sectors */
+(function(){
+  const cols=[["rank","Rank"],["tk","Sector"],["r1m","1M"],["r3m","3M"],["rs3m","3M vs SPY"],["vs50","vs 50 SMA"],["spark","Trend (120d)"]];
+  let key="rank",asc=true;
+  const maxAbs=Math.max(...D.sectors.map(s=>Math.max(Math.abs(s.r1m),Math.abs(s.r3m))),1);
+  const cell=v=>`<span class="${cls(v)}">${sg(v,1,"%")}</span>`;
+  function draw(){
+    const d=[...D.sectors].sort((a,b)=>{const x=a[key],y=b[key];const r=typeof x==="string"?x.localeCompare(y):x-y;return asc?r:-r});
+    let h="<tr>"+cols.map(([k,l])=>k==="spark"?`<th>${l}</th>`:`<th class="sort ${k===key?"sorted":""}" data-k="${k}">${l}${k===key?(asc?" &#9650;":" &#9660;"):""}</th>`).join("")+"</tr>";
+    d.forEach(s=>{
+      const bw=v=>`<div style="height:3px;margin-top:3px;background:${v>=0?C.green:C.red};width:${Math.min(100,Math.abs(v)/maxAbs*100)}%;margin-left:auto;border-radius:2px;opacity:.7"></div>`;
+      h+=`<tr><td style="font-family:var(--mono);font-weight:700">${s.rank}</td><td>${s.tk} <span class="mute" style="font-weight:400;font-size:12px">${s.name}</span></td>
+      <td>${cell(s.r1m)}${bw(s.r1m)}</td><td>${cell(s.r3m)}${bw(s.r3m)}</td><td>${cell(s.rs3m)}</td>
+      <td>${cell(s.vs50)} ${chip(s.above50?"Above":"Below",s.above50?"green":"red")}</td><td>${spark(s.spark,s.above50?C.green:C.red,110,26)}</td></tr>`});
+    $("secTbl").innerHTML=h;
+    document.querySelectorAll("#secTbl th.sort").forEach(th=>th.onclick=()=>{const k=th.dataset.k;if(k===key)asc=!asc;else{key=k;asc=(k==="rank"||k==="tk")}draw()});
+  }
+  draw();
+})();
+
+/* rules */
+(function(){
+  const v=D.verdict;
+  $("howto").innerHTML=`<p style="margin:0 0 8px">Every indicator below gets a signal between -1 (bearish) and +1 (bullish). Signal &times; weight gives its points. Weights add to ${D.weights_total}, so the composite runs from -100 to +100. If a series is missing, its weight is removed and the rest are rescaled.</p>
+  <p style="margin:0 0 8px">The headline score is the <b>3-day average</b> of the daily composite, to avoid one-day flips. Regime bands: ${D.bands.map(b=>`<b style="color:${b.color}">${b.name}</b> ${b.min<=-100?"below -40":(b.min===40?"&ge; +40":"&ge; "+(b.min>0?"+":"")+b.min)} (${b.risk})`).join(" &middot; ")}.</p>
+  <p style="margin:0">Weights: Trend 40, Volatility 20, Breadth 10, Risk appetite 20, Macro 10. Gold and oil are shown for context but not scored. Thresholds are simple rules of thumb, not optimized to past returns.</p>`;
+  $("rulesTbl").innerHTML="<tr><th>Group</th><th>Indicator</th><th>Weight</th><th>Rule</th></tr>"+D.components.map(c=>`<tr><td>${c.group}</td><td>${c.label}</td><td>${c.weight}</td><td>${c.rule}</td></tr>`).join("");
+})();
+
+/* gaps + meta */
+(function(){
+  const n=Object.keys(D.meta).length, ok=Object.values(D.meta).filter(m=>m.ok).length;
+  $("gapsSum").innerHTML=D.gaps.length?`Data gaps <span class="chip amber">${D.gaps.length}</span>`:`Data gaps <span class="chip green">none</span>`;
+  $("gaps").innerHTML=(D.gaps.length?`<ul class="gaps">${D.gaps.map(g=>`<li>${g}</li>`).join("")}</ul>`:"")+`<div>${ok} of ${n} series fetched successfully.</div>`;
+  $("metaTbl").innerHTML="<tr><th>Ticker</th><th>Description</th><th>Used</th><th>Last data</th><th>Last value</th></tr>"+Object.entries(D.meta).map(([k,m])=>`<tr><td>${k}</td><td style="font-family:var(--sans)">${m.label}</td><td>${m.ok?m.used:'<span class="red">FAILED</span>'}</td><td>${m.ok?m.last:"-"}</td><td>${m.ok?nf(m.lastValue,3):"-"}</td></tr>`).join("");
+})();
+
+/* charts */
+(function(){
+  const ids=["chartQQQ","chartScore"];
+  if(!window.Plotly){ids.forEach(i=>$(i).innerHTML='<div class="fail">Charts could not load (Plotly CDN unreachable). Connect to the internet and reload. Everything else on this page works offline.</div>');return}
+  const c=D.chart, x=c.dates;
+  // regime runs
+  const runs=[];let s=0;for(let i=1;i<=x.length;i++){if(i===x.length||c.regime[i]!==c.regime[s]){if(c.regime[s])runs.push([s,i-1,c.regime[s]]);s=i}}
+  const shade=runs.map(([a,b,r])=>({type:"rect",xref:"x",yref:"paper",x0:x[a],x1:x[Math.min(b+1,x.length-1)],y0:0,y1:1,fillcolor:bandCol[r],opacity:.16,line:{width:0},layer:"below"}));
+  $("regLegend").innerHTML=D.bands.map(b=>`<span><i style="background:${b.color}"></i>${b.name}</span>`).join("");
+  const base={paper_bgcolor:"rgba(0,0,0,0)",plot_bgcolor:"rgba(0,0,0,0)",font:{color:"#8696aa",size:11,family:"system-ui,sans-serif"},margin:{l:48,r:16,t:8,b:30},
+    xaxis:{gridcolor:"#16212f",linecolor:"#1e2a3a",rangeslider:{visible:false}},yaxis:{gridcolor:"#16212f",linecolor:"#1e2a3a",zeroline:false},hovermode:"x unified",legend:{orientation:"h",y:1.08,x:0}};
+  const cfg={displayModeBar:false,responsive:true};
+  Plotly.newPlot("chartQQQ",[
+    {x,y:c.qqq,name:"QQQ",type:"scatter",mode:"lines",line:{color:"#e6edf5",width:2}},
+    {x,y:c.ema20,name:"20 EMA",type:"scatter",mode:"lines",line:{color:"#38bdf8",width:1.3}},
+    {x,y:c.sma50,name:"50 SMA",type:"scatter",mode:"lines",line:{color:"#f59e0b",width:1.3}},
+    {x,y:c.sma200,name:"200 SMA",type:"scatter",mode:"lines",line:{color:"#ef4444",width:1.5,dash:"dot"}}
+  ],Object.assign({},base,{shapes:shade,yaxis:Object.assign({},base.yaxis,{tickprefix:"$"})}),cfg);
+  const th=[40,0,-40].map(y=>({type:"line",xref:"paper",x0:0,x1:1,yref:"y",y0:y,y1:y,line:{color:"#5b6b80",width:1,dash:"dash"}}));
+  const bands=[[40,100,C.green],[0,40,C.amber],[-40,0,C.orange],[-100,-40,C.red]].map(([a,b,col])=>({type:"rect",xref:"paper",x0:0,x1:1,yref:"y",y0:a,y1:b,fillcolor:col,opacity:.07,line:{width:0},layer:"below"}));
+  Plotly.newPlot("chartScore",[
+    {x,y:c.raw,name:"Daily composite",type:"scatter",mode:"lines",line:{color:"#5b6b80",width:1},opacity:.7},
+    {x,y:c.score,name:"3-day avg (regime score)",type:"scatter",mode:"lines",line:{color:"#38bdf8",width:2.2}}
+  ],Object.assign({},base,{shapes:bands.concat(th),yaxis:Object.assign({},base.yaxis,{range:[-100,100],dtick:20})}),cfg);
+})();
+})();
+</script>
+</body>
+</html>
