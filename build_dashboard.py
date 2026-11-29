@@ -8,7 +8,7 @@ All numbers come from Yahoo Finance via yfinance. Nothing is invented: any serie
 cannot be fetched is listed under "Data gaps" on the dashboard and its score components
 drop out (weights renormalise).
 """
-import json, os, sys, time, datetime as dt
+import json, os, re, sys, time, datetime as dt, urllib.request
 from zoneinfo import ZoneInfo
 import numpy as np
 import pandas as pd
@@ -116,6 +116,123 @@ def nz(v):
 
 def ser(s, nd=4):
     return [None if (pd.isna(v)) else round(float(v), nd) for v in s]
+
+
+# Nasdaq-100 net new 52-week highs/lows (for the INDEX NEW HIGHS/LOW REGIME chart).
+# Official exchange series (HIGQ/LOWQ, $NAHL) are not available from a free scriptable API
+# with history. Finviz has today's Nasdaq count only (no free historical export).
+# We compute highs-minus-lows from Nasdaq-100 constituents' daily highs and lows via yfinance.
+NHNL_LOOKBACK = 252
+NHNL_CONFIRM = 3
+# Fallback list, Nasdaq-100 tickers as of 2026-11-29 (slickcharts). Live fetch is preferred.
+NDX_FALLBACK = [
+    "AAPL","MSFT","NVDA","AMZN","GOOGL","GOOG","META","TSLA","AVGO","WMT","MU","AMD","ASML","COST",
+    "PLTR","CSCO","INTC","PANW","TXN","AMGN","AMAT","NFLX","LIN","LRCX","CRWD","GILD","PEP","QCOM",
+    "ARM","KLAC","SHOP","TMUS","ADI","ISRG","VRTX","APP","MRVL","ADP","PDD","SBUX","STX","BKNG",
+    "WDC","MAR","ABNB","REGN","FTNT","SNDK","CSX","CMCSA","MRNA","ADBE","CTAS","MDLZ","CEG","CDNS",
+    "MNST","SNPS","MELI","ORLY","DASH","HON","INTU","ROST","AEP","NXPI","MPWR","FAST","DDOG","PCAR",
+    "IDXX","ADSK","XEL","CCEP","FANG","KDP","PYPL","TRI","EXC","ROP","BKR","LITE","WDAY","FER",
+    "TTWO","PAYX","GEHC","ODFL","ALAB","TER","MSTR","RKLB","MCHP","DXCM","CPRT","AXON","NBIS",
+    "CRWV","ALNY","SPCX","HONA",
+]
+UA = "Mozilla/5.0 (compatible; market-regime-dashboard/1.0; +https://sjosh88.github.io/market-regime/)"
+
+
+def http_get(url, timeout=20):
+    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "text/html,application/xhtml+xml"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read().decode("utf-8", "replace")
+
+
+def fetch_ndx_tickers():
+    """Current Nasdaq-100 symbols. Live list from slickcharts; baked-in fallback if that fails."""
+    try:
+        html = http_get("https://www.slickcharts.com/nasdaq100")
+        syms = re.findall(r'<td><a href="/symbol/([A-Z][A-Z0-9.-]{0,6})">\1</a></td>', html)
+        out, seen = [], set()
+        for s in syms:
+            s = s.replace(".", "-")
+            if s not in seen:
+                seen.add(s); out.append(s)
+        if len(out) >= 90:
+            return out, "slickcharts.com/nasdaq100 (current Nasdaq-100 list)"
+    except Exception:
+        pass
+    return list(NDX_FALLBACK), "baked-in Nasdaq-100 list (slickcharts fetch failed)"
+
+
+def nhnl_regime(net, n=NHNL_CONFIRM):
+    """BULL after n straight days of net>0, BEAR after n straight days of net<0, else hold prior. No back-adjust."""
+    out, cur = [], None
+    vals = list(net)
+    for i, v in enumerate(vals):
+        if i >= n - 1:
+            window = vals[i - n + 1:i + 1]
+            if all(pd.notna(x) and x > 0 for x in window):
+                cur = "BULL"
+            elif all(pd.notna(x) and x < 0 for x in window):
+                cur = "BEAR"
+        out.append(cur)
+    return pd.Series(out, index=net.index)
+
+
+def compute_nhnl(idx, gaps):
+    """Return a dict of Nasdaq-100 net new high/low series aligned to `idx`, or a failed stub."""
+    tickers, list_src = fetch_ndx_tickers()
+    try:
+        data = yf.download(tickers, period=PERIOD, interval="1d", auto_adjust=True,
+                           group_by="column", threads=True, progress=False)
+    except Exception as e:
+        gaps.append(f"Nasdaq-100 net highs/lows could not be computed ({e}). Chart shading is omitted.")
+        return dict(ok=False, source="Yahoo Finance via yfinance, Nasdaq-100", error=str(e))
+    if data is None or data.empty:
+        gaps.append("Nasdaq-100 net highs/lows: yfinance returned no prices. Chart shading is omitted.")
+        return dict(ok=False, source="Yahoo Finance via yfinance, Nasdaq-100")
+    if isinstance(data.columns, pd.MultiIndex) and "High" in data.columns.get_level_values(0):
+        high, low = data["High"].copy(), data["Low"].copy()
+    else:
+        gaps.append("Nasdaq-100 net highs/lows: unexpected yfinance layout. Chart shading is omitted.")
+        return dict(ok=False, source="Yahoo Finance via yfinance, Nasdaq-100")
+    high.columns = [str(c) for c in high.columns]
+    low.columns = [str(c) for c in low.columns]
+    high.index = pd.to_datetime(high.index).tz_localize(None).normalize()
+    low.index = pd.to_datetime(low.index).tz_localize(None).normalize()
+    high, low = high[~high.index.duplicated(keep="last")], low[~low.index.duplicated(keep="last")]
+    ok = [c for c in high.columns if high[c].notna().sum() > NHNL_LOOKBACK]
+    if len(ok) < 50:
+        gaps.append(f"Nasdaq-100 net highs/lows: only {len(ok)} constituents had enough history. Chart shading is omitted.")
+        return dict(ok=False, source="Yahoo Finance via yfinance, Nasdaq-100", n=len(ok))
+    high, low = high[ok], low[ok]
+    rh = high.rolling(NHNL_LOOKBACK, min_periods=NHNL_LOOKBACK).max()
+    rl = low.rolling(NHNL_LOOKBACK, min_periods=NHNL_LOOKBACK).min()
+    nh = ((high >= rh) & rh.notna()).sum(axis=1).astype(float)
+    nl = ((low <= rl) & rl.notna()).sum(axis=1).astype(float)
+    nh, nl = nh.reindex(idx), nl.reindex(idx)
+    net = nh - nl
+    regime = nhnl_regime(net, NHNL_CONFIRM)
+    last_i = net.last_valid_index()
+    if last_i is None or regime[last_i] is None:
+        cur, days, since = None, 0, None
+    else:
+        cur = regime[last_i]
+        run = 1
+        loc = regime.index.get_loc(last_i)
+        for i in range(loc - 1, -1, -1):
+            if regime.iloc[i] == cur: run += 1
+            else: break
+        days, since = run, regime.index[loc - run + 1].strftime("%Y-%m-%d")
+    source = ("Nasdaq-100 52-week highs minus 52-week lows, computed from Yahoo Finance daily highs and lows. "
+              f"Constituents: {list_src}. Not the official Nasdaq Composite HIGQ/LOWQ series.")
+    return dict(
+        ok=True, source=source, list_src=list_src, n_constituents=len(ok),
+        lookback=NHNL_LOOKBACK, confirm=NHNL_CONFIRM,
+        nh=nh, nl=nl, net=net, regime=regime,
+        current=cur, days=days, since=since,
+        today_highs=int(nh[last_i]) if last_i is not None and pd.notna(nh[last_i]) else None,
+        today_lows=int(nl[last_i]) if last_i is not None and pd.notna(nl[last_i]) else None,
+        today_net=int(net[last_i]) if last_i is not None and pd.notna(net[last_i]) else None,
+    )
+
 
 
 def hysteresis(on, off, init=False):
@@ -335,6 +452,26 @@ def main():
         spy=ser(spy.iloc[sl], 2),
         score=ser(score.iloc[sl], 2), raw=ser(raw.iloc[sl], 2), regime=[x if x else None for x in reg.iloc[sl]],
     )
+    # ---- INDEX NEW HIGHS/LOW REGIME (QQQ chart shading; separate from the composite score) ----
+    nhnl_raw = compute_nhnl(idx, gaps)
+    if nhnl_raw.get("ok"):
+        chart["nh"] = [None if pd.isna(v) else int(v) for v in nhnl_raw["nh"].iloc[sl]]
+        chart["nl"] = [None if pd.isna(v) else int(v) for v in nhnl_raw["nl"].iloc[sl]]
+        chart["net"] = [None if pd.isna(v) else int(v) for v in nhnl_raw["net"].iloc[sl]]
+        chart["nhnl_regime"] = [x if x else None for x in nhnl_raw["regime"].iloc[sl]]
+        nhnl = dict(ok=True, source=nhnl_raw["source"], list_src=nhnl_raw["list_src"],
+                    n_constituents=nhnl_raw["n_constituents"], lookback=nhnl_raw["lookback"],
+                    confirm=nhnl_raw["confirm"], current=nhnl_raw["current"], days=nhnl_raw["days"],
+                    since=nhnl_raw["since"], today_highs=nhnl_raw["today_highs"],
+                    today_lows=nhnl_raw["today_lows"], today_net=nhnl_raw["today_net"])
+        print(f"NHNL: {nhnl['current']} since {nhnl['since']} ({nhnl['days']} days)  "
+              f"today nh={nhnl['today_highs']} nl={nhnl['today_lows']} net={nhnl['today_net']}  "
+              f"n={nhnl['n_constituents']}")
+    else:
+        chart["nh"] = chart["nl"] = chart["net"] = chart["nhnl_regime"] = [None] * len(chart["dates"])
+        nhnl = dict(ok=False, source=nhnl_raw.get("source") or "Yahoo Finance via yfinance, Nasdaq-100",
+                    current=None, days=0, since=None, today_highs=None, today_lows=None, today_net=None,
+                    confirm=NHNL_CONFIRM, lookback=NHNL_LOOKBACK, n_constituents=0)
     # ---- QQQ swing filter (separate from the composite score) ----
     ef, em, es = ema(qqq, SWING_FAST), ema(qqq, SWING_MID), ema(qqq, SWING_SLOW)
     c0, c1, c2 = (qqq > em), (ef > em), (em > es)   # plain close vs 20 EMA (no buffer)
@@ -391,7 +528,7 @@ def main():
                      days_in_regime=run, dist=dist, histStart=chart["dates"][0] if chart["dates"][0] > first_valid.strftime("%Y-%m-%d") else first_valid.strftime("%Y-%m-%d")),
         bands=[dict(min=b[0] if b[0] > -1e8 else -100, name=b[1], risk=b[2], color=b[3]) for b in BANDS],
         groups=list(groups.values()), components=comp_out, excluded=excluded,
-        swing=swing, trend=trend_rows, tiles=tiles, vol=vix_tile, sectors=sec, chart=chart,
+        swing=swing, trend=trend_rows, tiles=tiles, vol=vix_tile, sectors=sec, chart=chart, nhnl=nhnl,
         gaps=gaps, meta={k: v for k, v in meta.items()},
         weights_total=int(sum(c["weight"] for c in comps)),
     )
