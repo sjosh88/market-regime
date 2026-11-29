@@ -24,8 +24,7 @@ STALE_DAYS = 5
 # QQQ swing filter lengths (EMAs). Change here if needed.
 SWING_FAST, SWING_MID, SWING_SLOW = 10, 20, 50
 SWING_VIX_ON, SWING_VIX_OFF = 19.0, 21.0  # VIX hysteresis: PASS below ON, FAIL above OFF, else hold previous state
-PRICE_BUFFER_PCT = 0.5   # close vs 20 EMA hysteresis: PASS above +0.5%, FAIL below -0.5%, else hold previous state
-CONFIRM_DAYS = 2         # displayed swing state changes only after the raw state holds the new value this many closes in a row
+CONFIRM_DAYS = 3         # displayed swing state changes only after the raw state holds the new value this many closes in a row
 SWING_SETTLE = 150       # bars skipped at the start of history so the slow EMA is warmed up
 
 # ticker -> (label, fallbacks)
@@ -338,9 +337,7 @@ def main():
     )
     # ---- QQQ swing filter (separate from the composite score) ----
     ef, em, es = ema(qqq, SWING_FAST), ema(qqq, SWING_MID), ema(qqq, SWING_SLOW)
-    pct20 = (qqq / em - 1) * 100
-    c0 = hysteresis(pct20 > PRICE_BUFFER_PCT, pct20 < -PRICE_BUFFER_PCT, init=pct20.iloc[0] > 0)   # buffered close vs 20 EMA
-    c1, c2 = (ef > em), (em > es)
+    c0, c1, c2 = (qqq > em), (ef > em), (em > es)   # plain close vs 20 EMA (no buffer)
     has_vix = "^VIX" in P
     vx = P["^VIX"] if has_vix else None  # aligned to QQQ/SPY dates, last value carried forward (max 5 days)
     c3 = hysteresis(vx < SWING_VIX_ON, vx > SWING_VIX_OFF, init=(vx.bfill().iloc[0] < (SWING_VIX_ON + SWING_VIX_OFF) / 2)) if has_vix else None
@@ -362,8 +359,7 @@ def main():
     def cond(a, b, la, lb):
         va, vb = float(a.iloc[last]), float(b.iloc[last])
         return dict(a=la, b=lb, va=va, vb=vb, gap=(va / vb - 1) * 100, ok=bool(va > vb))
-    d0 = cond(qqq, em, "Close", SWING_MID); d0["ok"] = bool(c0.iloc[last])
-    d0.update(band=bool(abs(pct20.iloc[last]) <= PRICE_BUFFER_PCT), buf=PRICE_BUFFER_PCT)
+    d0 = cond(qqq, em, "Close", SWING_MID)
     swing = dict(fast=SWING_FAST, mid=SWING_MID, slow=SWING_SLOW, close=float(qqq.iloc[last]),
                  c0=d0, c1=cond(ef, em, SWING_FAST, SWING_MID), c2=cond(em, es, SWING_MID, SWING_SLOW),
                  c3=(dict(vix=float(vx.iloc[last]), on=SWING_VIX_ON, off=SWING_VIX_OFF, ok=bool(c3.iloc[last]),
