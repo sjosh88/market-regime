@@ -118,54 +118,64 @@ def ser(s, nd=4):
     return [None if (pd.isna(v)) else round(float(v), nd) for v in s]
 
 
-# Nasdaq-100 net new 52-week highs/lows (for the INDEX NEW HIGHS/LOW REGIME chart).
-# Official exchange series (HIGQ/LOWQ, $NAHL) are not available from a free scriptable API
-# with history. Finviz has today's Nasdaq count only (no free historical export).
-# We compute highs-minus-lows from Nasdaq-100 constituents' daily highs and lows via yfinance.
+# Nasdaq-listed net new 52-week highs/lows (for the INDEX NEW HIGHS/LOW REGIME chart).
+# Official HIGQ/LOWQ history is not on a free API. Finviz has today's Nasdaq count only.
+# We count new 52-week highs minus new 52-week lows across Nasdaq-listed common stocks
+# (nasdaqtrader.com nasdaqlisted.txt, excluding ETFs, test issues, warrants, units,
+# preferreds, rights, notes and closed-end funds), using Yahoo Finance daily highs and lows.
+# Daily totals are cached in data/nhnl_nasdaq.csv so weekday refreshes can append new days.
 NHNL_LOOKBACK = 252
 NHNL_CONFIRM = 3
-# Fallback list, Nasdaq-100 tickers as of 2026-11-29 (slickcharts). Live fetch is preferred.
-NDX_FALLBACK = [
-    "AAPL","MSFT","NVDA","AMZN","GOOGL","GOOG","META","TSLA","AVGO","WMT","MU","AMD","ASML","COST",
-    "PLTR","CSCO","INTC","PANW","TXN","AMGN","AMAT","NFLX","LIN","LRCX","CRWD","GILD","PEP","QCOM",
-    "ARM","KLAC","SHOP","TMUS","ADI","ISRG","VRTX","APP","MRVL","ADP","PDD","SBUX","STX","BKNG",
-    "WDC","MAR","ABNB","REGN","FTNT","SNDK","CSX","CMCSA","MRNA","ADBE","CTAS","MDLZ","CEG","CDNS",
-    "MNST","SNPS","MELI","ORLY","DASH","HON","INTU","ROST","AEP","NXPI","MPWR","FAST","DDOG","PCAR",
-    "IDXX","ADSK","XEL","CCEP","FANG","KDP","PYPL","TRI","EXC","ROP","BKR","LITE","WDAY","FER",
-    "TTWO","PAYX","GEHC","ODFL","ALAB","TER","MSTR","RKLB","MCHP","DXCM","CPRT","AXON","NBIS",
-    "CRWV","ALNY","SPCX","HONA",
-]
+NHNL_CHUNK = 250
+NHNL_CACHE = os.path.join(HERE, "data", "nhnl_nasdaq.csv")
+NASDAQ_LISTED_URL = "https://www.nasdaqtrader.com/dynamic/SymDir/nasdaqlisted.txt"
 UA = "Mozilla/5.0 (compatible; market-regime-dashboard/1.0; +https://sjosh88.github.io/market-regime/)"
 
 
-def http_get(url, timeout=20):
-    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "text/html,application/xhtml+xml"})
+def http_get(url, timeout=30):
+    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "text/plain,text/html,*/*"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.read().decode("utf-8", "replace")
 
 
-def fetch_ndx_tickers():
-    """Current Nasdaq-100 symbols. Live list from slickcharts; baked-in fallback if that fails."""
-    try:
-        html = http_get("https://www.slickcharts.com/nasdaq100")
-        syms = re.findall(r'<td><a href="/symbol/([A-Z][A-Z0-9.-]{0,6})">\1</a></td>', html)
-        out, seen = [], set()
-        for s in syms:
-            s = s.replace(".", "-")
-            if s not in seen:
-                seen.add(s); out.append(s)
-        if len(out) >= 90:
-            return out, "slickcharts.com/nasdaq100 (current Nasdaq-100 list)"
-    except Exception:
-        pass
-    return list(NDX_FALLBACK), "baked-in Nasdaq-100 list (slickcharts fetch failed)"
+def fetch_nasdaq_common():
+    """Nasdaq-listed common stocks from the official symbol directory."""
+    text = http_get(NASDAQ_LISTED_URL)
+    rows = [ln for ln in text.splitlines() if ln.strip() and not ln.startswith("File Creation") and not ln.startswith("Symbol|")]
+    recs = []
+    for ln in rows:
+        parts = ln.split("|")
+        if len(parts) < 8:
+            continue
+        recs.append(dict(Symbol=parts[0].strip(), Name=parts[1], Market=parts[2],
+                         Test=parts[3], ETF=parts[6], NextShares=parts[7] if len(parts) > 7 else "N"))
+    df = pd.DataFrame(recs)
+    if df.empty:
+        raise RuntimeError("nasdaqlisted.txt parsed empty")
+    name = df["Name"].fillna("")
+    pat = lambda p: name.str.contains(p, case=False, regex=True)
+    excl = (
+        (df["ETF"] == "Y") | (df["Test"] == "Y") | (df["NextShares"] == "Y") |
+        pat(r"\bwarrant") | pat(r"\bunits?\b") | pat(r"preferr") | pat(r"\brights?\b") |
+        pat(r"\bnotes?\b|senior note|convertible note") | pat(r"debenture") |
+        pat(r"closed[- ]end fund") | pat(r"\betf\b|\betn\b")
+    )
+    kept = df.loc[~excl, "Symbol"].astype(str).str.replace(".", "-", regex=False).str.strip()
+    kept = [s for s in kept if s and s.isalnum() or (s and all(ch.isalnum() or ch == "-" for ch in s))]
+    kept = list(dict.fromkeys(kept))
+    src = (f"nasdaqtrader.com nasdaqlisted.txt ({len(kept)} common stocks; "
+           "ETFs, test issues, warrants, units, preferreds, rights, notes and CEFs excluded)")
+    return kept, src
 
 
 def nhnl_regime(net, n=NHNL_CONFIRM):
-    """BULL after n straight days of net>0, BEAR after n straight days of net<0, else hold prior. No back-adjust."""
-    out, cur = [], None
+    """BULL on the nth+ consecutive day of net>0, BEAR on the nth+ consecutive day of net<0.
+    Otherwise unshaded. No carry-forward: the shade ends the first day the sign flips or net is 0.
+    """
+    out = []
     vals = list(net)
     for i, v in enumerate(vals):
+        cur = None
         if i >= n - 1:
             window = vals[i - n + 1:i + 1]
             if all(pd.notna(x) and x > 0 for x in window):
@@ -173,66 +183,201 @@ def nhnl_regime(net, n=NHNL_CONFIRM):
             elif all(pd.notna(x) and x < 0 for x in window):
                 cur = "BEAR"
         out.append(cur)
-    return pd.Series(out, index=net.index)
+    return pd.Series(out, index=net.index, dtype=object)
+
+
+def nhnl_status(net, last_i, n=NHNL_CONFIRM):
+    """Current readout, e.g. 'BEAR, day 5 of streak' or 'No signal, 1 day net highs'."""
+    if last_i is None or pd.isna(net[last_i]):
+        return dict(current=None, days=0, since=None, readout="No signal")
+    v = float(net[last_i])
+    if v > 0:
+        sign, word = 1, "net highs"
+    elif v < 0:
+        sign, word = -1, "net lows"
+    else:
+        return dict(current=None, days=0, since=last_i.strftime("%Y-%m-%d"), readout="No signal, net is 0")
+    loc = net.index.get_loc(last_i)
+    days, start_i = 0, loc
+    for i in range(loc, -1, -1):
+        x = net.iloc[i]
+        if pd.isna(x) or (sign == 1 and not x > 0) or (sign == -1 and not x < 0):
+            break
+        days += 1
+        start_i = i
+    since = net.index[start_i].strftime("%Y-%m-%d")
+    if days >= n:
+        current = "BULL" if sign == 1 else "BEAR"
+        readout = f"{current}, day {days} of streak"
+    else:
+        current = None
+        unit = "day" if days == 1 else "days"
+        readout = f"No signal, {days} {unit} {word}"
+    return dict(current=current, days=days, since=since, readout=readout)
+
+
+def _take_ohlc(data, field):
+    if data is None or data.empty:
+        return None
+    if isinstance(data.columns, pd.MultiIndex) and field in data.columns.get_level_values(0):
+        d = data[field].copy()
+    elif field in data.columns:
+        d = data[[field]].copy()
+    else:
+        return None
+    d.columns = [str(c) for c in d.columns]
+    d.index = pd.to_datetime(d.index).tz_localize(None).normalize()
+    return d[~d.index.duplicated(keep="last")]
+
+
+def download_nasdaq_prices(tickers, start, end=None):
+    """Batch-download daily highs and lows. Returns (high_df, low_df, n_ok, elapsed_sec)."""
+    highs, lows = [], []
+    t0 = time.time()
+    for i in range(0, len(tickers), NHNL_CHUNK):
+        ch = tickers[i:i + NHNL_CHUNK]
+        data = None
+        for attempt in range(2):
+            try:
+                data = yf.download(ch, start=start, end=end, interval="1d", auto_adjust=True,
+                                   group_by="column", threads=True, progress=False, timeout=60)
+                break
+            except Exception as e:
+                print(f"NHNL chunk {i // NHNL_CHUNK + 1} attempt {attempt + 1} failed: {e}")
+                time.sleep(2)
+        h, l = _take_ohlc(data, "High"), _take_ohlc(data, "Low")
+        if h is not None:
+            highs.append(h)
+        if l is not None:
+            lows.append(l)
+        time.sleep(0.3)
+    if not highs or not lows:
+        return None, None, 0, time.time() - t0
+    high = pd.concat(highs, axis=1)
+    low = pd.concat(lows, axis=1)
+    high, low = high.loc[:, ~high.columns.duplicated()], low.loc[:, ~low.columns.duplicated()]
+    n_ok = int((high.notna().sum() > 30).sum())
+    return high, low, n_ok, time.time() - t0
+
+
+def counts_from_prices(high, low):
+    ok = [c for c in high.columns if high[c].notna().sum() > NHNL_LOOKBACK]
+    if len(ok) < 200:
+        return None, None, None, len(ok)
+    h, l = high[ok], low.reindex(columns=ok)
+    rh = h.rolling(NHNL_LOOKBACK, min_periods=NHNL_LOOKBACK).max()
+    rl = l.rolling(NHNL_LOOKBACK, min_periods=NHNL_LOOKBACK).min()
+    nh = ((h >= rh) & rh.notna()).sum(axis=1).astype(float)
+    nl = ((l <= rl) & rl.notna()).sum(axis=1).astype(float)
+    return nh, nl, nh - nl, len(ok)
+
+
+def load_nhnl_cache():
+    if not os.path.exists(NHNL_CACHE):
+        return None
+    try:
+        df = pd.read_csv(NHNL_CACHE, parse_dates=["date"])
+        df["date"] = pd.to_datetime(df["date"]).dt.tz_localize(None).dt.normalize()
+        df = df.dropna(subset=["date", "highs", "lows"]).drop_duplicates("date").sort_values("date")
+        return df if len(df) >= 20 else None
+    except Exception:
+        return None
+
+
+def save_nhnl_cache(nh, nl, n_universe):
+    os.makedirs(os.path.dirname(NHNL_CACHE), exist_ok=True)
+    valid = nh.dropna()
+    df = pd.DataFrame({
+        "date": valid.index.strftime("%Y-%m-%d"),
+        "highs": valid.astype(int).values,
+        "lows": nl.reindex(valid.index).astype(int).values,
+        "net": (valid - nl.reindex(valid.index)).astype(int).values,
+        "n_universe": int(n_universe),
+    })
+    df.to_csv(NHNL_CACHE, index=False)
+    print(f"NHNL cache wrote {len(df)} days to {NHNL_CACHE}")
+
+
+def series_from_cache(cache, idx):
+    s = cache.set_index("date")
+    nh = s["highs"].reindex(idx).astype(float)
+    nl = s["lows"].reindex(idx).astype(float)
+    return nh, nl, nh - nl, int(s["n_universe"].iloc[-1]) if "n_universe" in s else None
 
 
 def compute_nhnl(idx, gaps):
-    """Return a dict of Nasdaq-100 net new high/low series aligned to `idx`, or a failed stub."""
-    tickers, list_src = fetch_ndx_tickers()
+    """Nasdaq-listed common-stock net new 52-week highs/lows, aligned to `idx`."""
+    source_base = "Nasdaq-listed common stocks, 52-week highs minus 52-week lows, computed from Yahoo Finance daily highs and lows (not the official HIGQ/LOWQ feed)."
     try:
-        data = yf.download(tickers, period=PERIOD, interval="1d", auto_adjust=True,
-                           group_by="column", threads=True, progress=False)
+        tickers, list_src = fetch_nasdaq_common()
     except Exception as e:
-        gaps.append(f"Nasdaq-100 net highs/lows could not be computed ({e}). Chart shading is omitted.")
-        return dict(ok=False, source="Yahoo Finance via yfinance, Nasdaq-100", error=str(e))
-    if data is None or data.empty:
-        gaps.append("Nasdaq-100 net highs/lows: yfinance returned no prices. Chart shading is omitted.")
-        return dict(ok=False, source="Yahoo Finance via yfinance, Nasdaq-100")
-    if isinstance(data.columns, pd.MultiIndex) and "High" in data.columns.get_level_values(0):
-        high, low = data["High"].copy(), data["Low"].copy()
+        gaps.append(f"Nasdaq symbol directory could not be fetched ({e}). Chart shading is omitted.")
+        return dict(ok=False, source=source_base, error=str(e))
+    cache = load_nhnl_cache()
+    asof = pd.Timestamp(idx[-1]).normalize()
+    last_cached = pd.Timestamp(cache["date"].max()).normalize() if cache is not None else None
+
+    nh = nl = net = None
+    n_ok = 0
+    mode = "cache"
+    elapsed = 0.0
+    if cache is not None and last_cached >= asof:
+        nh, nl, net, n_ok = series_from_cache(cache, idx)
+        print(f"NHNL: using cache through {last_cached.date()} ({len(cache)} days, n={n_ok})")
     else:
-        gaps.append("Nasdaq-100 net highs/lows: unexpected yfinance layout. Chart shading is omitted.")
-        return dict(ok=False, source="Yahoo Finance via yfinance, Nasdaq-100")
-    high.columns = [str(c) for c in high.columns]
-    low.columns = [str(c) for c in low.columns]
-    high.index = pd.to_datetime(high.index).tz_localize(None).normalize()
-    low.index = pd.to_datetime(low.index).tz_localize(None).normalize()
-    high, low = high[~high.index.duplicated(keep="last")], low[~low.index.duplicated(keep="last")]
-    ok = [c for c in high.columns if high[c].notna().sum() > NHNL_LOOKBACK]
-    if len(ok) < 50:
-        gaps.append(f"Nasdaq-100 net highs/lows: only {len(ok)} constituents had enough history. Chart shading is omitted.")
-        return dict(ok=False, source="Yahoo Finance via yfinance, Nasdaq-100", n=len(ok))
-    high, low = high[ok], low[ok]
-    rh = high.rolling(NHNL_LOOKBACK, min_periods=NHNL_LOOKBACK).max()
-    rl = low.rolling(NHNL_LOOKBACK, min_periods=NHNL_LOOKBACK).min()
-    nh = ((high >= rh) & rh.notna()).sum(axis=1).astype(float)
-    nl = ((low <= rl) & rl.notna()).sum(axis=1).astype(float)
-    nh, nl = nh.reindex(idx), nl.reindex(idx)
-    net = nh - nl
+        # Incremental if the cache is only a few sessions behind; otherwise a full rebuild.
+        incremental = cache is not None and last_cached is not None and (asof - last_cached).days <= 14
+        if incremental:
+            start = (last_cached - pd.Timedelta(days=400)).strftime("%Y-%m-%d")
+            mode = "incremental"
+        else:
+            start = (asof - pd.Timedelta(days=int(365 * 3.2))).strftime("%Y-%m-%d")
+            mode = "full"
+        print(f"NHNL: {mode} download of {len(tickers)} tickers from {start} ...")
+        high, low, n_dl, elapsed = download_nasdaq_prices(tickers, start)
+        if high is None:
+            if cache is not None:
+                gaps.append("Nasdaq net highs/lows price download failed; using cached history (may be stale).")
+                nh, nl, net, n_ok = series_from_cache(cache, idx)
+                mode = "cache-fallback"
+            else:
+                gaps.append("Nasdaq net highs/lows could not be computed (price download failed). Chart shading is omitted.")
+                return dict(ok=False, source=source_base + " " + list_src)
+        else:
+            cnh, cnl, cnet, n_ok = counts_from_prices(high, low)
+            if cnh is None or n_ok < 200:
+                gaps.append(f"Nasdaq net highs/lows: only {n_ok} names had enough history. Chart shading is omitted.")
+                return dict(ok=False, source=source_base + " " + list_src, n=n_ok)
+            if incremental and cache is not None:
+                old_nh, old_nl, old_net, old_n = series_from_cache(cache, cnh.index.union(idx))
+                # Keep cached values through last_cached; overwrite/append computed days after that.
+                new_days = cnh.index[cnh.index > last_cached]
+                nh = old_nh.copy(); nl = old_nl.copy()
+                nh.loc[new_days] = cnh.loc[new_days]
+                nl.loc[new_days] = cnl.loc[new_days]
+                n_ok = n_ok or old_n
+            else:
+                nh, nl = cnh, cnl
+            nh, nl = nh.reindex(idx), nl.reindex(idx)
+            net = nh - nl
+            save_nhnl_cache(nh, nl, n_ok)
+        print(f"NHNL: {mode} done in {elapsed:.0f}s, universe={n_ok}")
+
+    if net is None:
+        net = nh - nl
     regime = nhnl_regime(net, NHNL_CONFIRM)
     last_i = net.last_valid_index()
-    if last_i is None or regime[last_i] is None:
-        cur, days, since = None, 0, None
-    else:
-        cur = regime[last_i]
-        run = 1
-        loc = regime.index.get_loc(last_i)
-        for i in range(loc - 1, -1, -1):
-            if regime.iloc[i] == cur: run += 1
-            else: break
-        days, since = run, regime.index[loc - run + 1].strftime("%Y-%m-%d")
-    source = ("Nasdaq-100 52-week highs minus 52-week lows, computed from Yahoo Finance daily highs and lows. "
-              f"Constituents: {list_src}. Not the official Nasdaq Composite HIGQ/LOWQ series.")
+    st = nhnl_status(net, last_i, NHNL_CONFIRM)
+    source = source_base + " " + list_src + f" Used {n_ok} names with a 52-week history."
     return dict(
-        ok=True, source=source, list_src=list_src, n_constituents=len(ok),
+        ok=True, source=source, list_src=list_src, n_constituents=int(n_ok or 0),
         lookback=NHNL_LOOKBACK, confirm=NHNL_CONFIRM,
         nh=nh, nl=nl, net=net, regime=regime,
-        current=cur, days=days, since=since,
+        current=st["current"], days=st["days"], since=st["since"], readout=st["readout"],
         today_highs=int(nh[last_i]) if last_i is not None and pd.notna(nh[last_i]) else None,
         today_lows=int(nl[last_i]) if last_i is not None and pd.notna(nl[last_i]) else None,
         today_net=int(net[last_i]) if last_i is not None and pd.notna(net[last_i]) else None,
     )
-
 
 
 def hysteresis(on, off, init=False):
@@ -458,19 +603,21 @@ def main():
         chart["nh"] = [None if pd.isna(v) else int(v) for v in nhnl_raw["nh"].iloc[sl]]
         chart["nl"] = [None if pd.isna(v) else int(v) for v in nhnl_raw["nl"].iloc[sl]]
         chart["net"] = [None if pd.isna(v) else int(v) for v in nhnl_raw["net"].iloc[sl]]
-        chart["nhnl_regime"] = [x if x else None for x in nhnl_raw["regime"].iloc[sl]]
+        chart["nhnl_regime"] = [x if x in ("BULL", "BEAR") else None for x in nhnl_raw["regime"].iloc[sl]]
         nhnl = dict(ok=True, source=nhnl_raw["source"], list_src=nhnl_raw["list_src"],
                     n_constituents=nhnl_raw["n_constituents"], lookback=nhnl_raw["lookback"],
                     confirm=nhnl_raw["confirm"], current=nhnl_raw["current"], days=nhnl_raw["days"],
-                    since=nhnl_raw["since"], today_highs=nhnl_raw["today_highs"],
+                    since=nhnl_raw["since"], readout=nhnl_raw.get("readout"),
+                    today_highs=nhnl_raw["today_highs"],
                     today_lows=nhnl_raw["today_lows"], today_net=nhnl_raw["today_net"])
-        print(f"NHNL: {nhnl['current']} since {nhnl['since']} ({nhnl['days']} days)  "
+        print(f"NHNL: {nhnl.get('readout')}  since {nhnl['since']} ({nhnl['days']} days)  "
               f"today nh={nhnl['today_highs']} nl={nhnl['today_lows']} net={nhnl['today_net']}  "
               f"n={nhnl['n_constituents']}")
     else:
         chart["nh"] = chart["nl"] = chart["net"] = chart["nhnl_regime"] = [None] * len(chart["dates"])
-        nhnl = dict(ok=False, source=nhnl_raw.get("source") or "Yahoo Finance via yfinance, Nasdaq-100",
-                    current=None, days=0, since=None, today_highs=None, today_lows=None, today_net=None,
+        nhnl = dict(ok=False, source=nhnl_raw.get("source") or "Yahoo Finance via yfinance, Nasdaq-listed common stocks",
+                    current=None, days=0, since=None, readout="No signal",
+                    today_highs=None, today_lows=None, today_net=None,
                     confirm=NHNL_CONFIRM, lookback=NHNL_LOOKBACK, n_constituents=0)
     # ---- QQQ swing filter (separate from the composite score) ----
     ef, em, es = ema(qqq, SWING_FAST), ema(qqq, SWING_MID), ema(qqq, SWING_SLOW)
@@ -532,8 +679,20 @@ def main():
         gaps=gaps, meta={k: v for k, v in meta.items()},
         weights_total=int(sum(c["weight"] for c in comps)),
     )
+    def jsonable(o):
+        if o is None or isinstance(o, (str, bool)):
+            return o
+        if isinstance(o, (int, np.integer)) and not isinstance(o, bool):
+            return int(o)
+        if isinstance(o, (float, np.floating)):
+            return None if (np.isnan(o) or np.isinf(o)) else float(o)
+        if isinstance(o, dict):
+            return {k: jsonable(v) for k, v in o.items()}
+        if isinstance(o, (list, tuple)):
+            return [jsonable(v) for v in o]
+        return o
     html = open(TEMPLATE, encoding="utf-8").read()
-    html = html.replace("/*__DATA__*/null", json.dumps(data, separators=(",", ":"), allow_nan=False))
+    html = html.replace("/*__DATA__*/null", json.dumps(jsonable(data), separators=(",", ":"), allow_nan=False))
     out = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else OUT
     open(out, "w", encoding="utf-8").write(html)
     print(f"Wrote {out}  ({os.path.getsize(out)/1024:.0f} KB)")

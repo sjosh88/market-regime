@@ -360,7 +360,7 @@ rows("Breadth","breadth"); rows("Risk appetite","risk");
   $("howto").innerHTML=`<p style="margin:0 0 8px">Every indicator below gets a signal between -1 (bearish) and +1 (bullish). Signal &times; weight gives its points. Weights add to ${D.weights_total}, so the composite runs from -100 to +100. If a series is missing, its weight is removed and the rest are rescaled.</p>
   <p style="margin:0 0 8px">The headline score is the <b>3-day average</b> of the daily composite, to avoid one-day flips. Regime bands: ${D.bands.map(b=>`<b style="color:${b.color}">${b.name}</b> ${b.min<=-100?"below -40":(b.min===40?"&ge; +40":"&ge; "+(b.min>0?"+":"")+b.min)} (${b.risk})`).join(" &middot; ")}.</p>
   <p style="margin:0 0 8px"><b>QQQ Swing Filter rules:</b> GREEN (SWING OK) needs all 4: (1) QQQ closes above its 20-day EMA, (2) QQQ 10 EMA above 20 EMA, (3) QQQ 20 EMA above 50 EMA, (4) VIX is not in an uptrend, meaning it fails when VIX 10 EMA &gt; 20 EMA &gt; 50 EMA. AMBER (CAUTION) is 1 to 3 passing. RED (NO SWINGS) is none passing. The displayed light changes only after the raw state holds the new value for 3 closes in a row. Days in state and the flip date use the confirmed light. It is separate from the composite score.</p>
-  <p style="margin:0 0 8px"><b>INDEX NEW HIGHS/LOW REGIME:</b> The QQQ chart is shaded BULL or BEAR from Nasdaq-100 net new 52-week highs (new 52-week highs minus new 52-week lows). After 3 straight days of positive net, the shade becomes BULL. After 3 straight days of negative net, it becomes BEAR. Otherwise it keeps the prior shade. This is separate from the composite score and the swing filter.</p>
+  <p style="margin:0 0 8px"><b>INDEX NEW HIGHS/LOW REGIME:</b> The QQQ chart is shaded BULL or BEAR from net new 52-week highs across Nasdaq-listed common stocks (new 52-week highs minus new 52-week lows). The shade turns green on the 3rd consecutive day of positive net, and red on the 3rd consecutive day of negative net. Otherwise the background is unshaded (no carry-forward). This is separate from the composite score and the swing filter.</p>
   <p style="margin:0">Weights: Trend 40, Volatility 20, Breadth 10, Risk appetite 20, Macro 10. Gold and oil are shown for context but not scored. Thresholds are simple rules of thumb, not optimized to past returns.</p>`;
   $("rulesTbl").innerHTML="<tr><th>Group</th><th>Indicator</th><th>Weight</th><th>Rule</th></tr>"+D.components.map(c=>`<tr><td>${c.group}</td><td>${c.label}</td><td>${c.weight}</td><td>${c.rule}</td></tr>`).join("");
 })();
@@ -382,13 +382,13 @@ rows("Breadth","breadth"); rows("Risk appetite","risk");
   const runs=[];let s=0;const rr=c.nhnl_regime||[];
   for(let i=1;i<=x.length;i++){if(i===x.length||rr[i]!==rr[s]){if(rr[s])runs.push([s,i-1,rr[s]]);s=i}}
   const shade=runs.map(([a,b,r])=>({type:"rect",xref:"x",yref:"paper",x0:x[a],x1:x[Math.min(b+1,x.length-1)],y0:0,y1:1,fillcolor:nhCol[r]||C.mute,opacity:.16,line:{width:0},layer:"below"}));
-  $("regLegend").innerHTML=`<span><i style="background:${C.green}"></i>BULL</span><span><i style="background:${C.red}"></i>BEAR</span>`;
-  const curLabel=N.current?`<b class="${N.current==="BULL"?"green":"red"}">${N.current}</b>`:"<b>n/a</b>";
-  const since=N.since?N.since.replace(/(\d{4})-(\d{2})-(\d{2})/,(m,y,mo,d)=>`${+mo}/${+d}/${y}`):"";
+  $("regLegend").innerHTML=`<span><i style="background:${C.green}"></i>BULL</span><span><i style="background:${C.red}"></i>BEAR</span><span><i style="background:#0a0e14;border:1px solid #5b6b80"></i>Unshaded (no signal)</span>`;
+  const ro=N.readout||(N.current||"No signal");
+  const curLabel=N.current==="BULL"?`<b class="green">${ro}</b>`:N.current==="BEAR"?`<b class="red">${ro}</b>`:`<b>${ro}</b>`;
   const netStr=N.today_net==null?"n/a":((N.today_net>0?"+":"")+N.today_net);
   $("nhnlCap").innerHTML=N.ok===false
     ?`Could not compute net highs/lows. ${N.source||""}`
-    :`Rule: BULL after ${N.confirm||3} straight days of positive net 52-week highs, BEAR after ${N.confirm||3} straight days of negative net (new lows). The shade holds until the opposite 3-day confirm. Data: ${N.source} Current: ${curLabel}${N.days?` since ${since} (${N.days} trading days)`:""}. Today: ${N.today_highs} new highs, ${N.today_lows} new lows, net ${netStr}.`;
+    :`Rule: shades green on the 3rd consecutive day of positive net 52-week highs, red on the 3rd consecutive day of negative net. Unshaded otherwise. Data: ${N.source} Current: ${curLabel}. Today: ${N.today_highs} new highs, ${N.today_lows} new lows, net ${netStr}.`;
   const base={paper_bgcolor:"rgba(0,0,0,0)",plot_bgcolor:"rgba(0,0,0,0)",font:{color:"#8696aa",size:11,family:"system-ui,sans-serif"},margin:{l:48,r:16,t:8,b:30},
     xaxis:{gridcolor:"#16212f",linecolor:"#1e2a3a",rangeslider:{visible:false}},yaxis:{gridcolor:"#16212f",linecolor:"#1e2a3a",zeroline:false},hovermode:"x unified",legend:{orientation:"h",y:1.12,x:0}};
   const cfg={displayModeBar:false,responsive:true};
