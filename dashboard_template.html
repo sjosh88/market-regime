@@ -233,12 +233,15 @@ $("asof").textContent=D.asof_pretty; $("gen").textContent="Last updated "+D.gene
   const col=map[w.state]; el.style.setProperty("--vc",col);
   const row=c=>`<div class="cond"><div class="badge ${c.ok?"pass":"fail"}">${c.ok?"PASS":"FAIL"}</div><div class="ct">${c.a==="Close"?"Close":c.a+" EMA"} ${c.ok?"above":"below"} ${c.b} EMA</div>
     <div class="cv">${nf(c.va)} vs ${nf(c.vb)} &middot; gap <span class="${c.ok?"green":"red"}">${sg(c.gap,2,"%")}</span></div></div>`;
+  const vixRow=c=>!c?`<div class="cond"><div class="badge fail">N/A</div><div class="ct">VIX data unavailable</div><div class="cv">Condition excluded</div></div>`:
+    `<div class="cond"><div class="badge ${c.ok?"pass":"fail"}">${c.ok?"PASS":"FAIL"}</div><div class="ct">VIX close ${c.ok?"below":"at or above"} ${nf(c.limit,0)}</div>
+    <div class="cv">${nf(c.vix)} vs ${nf(c.limit,2)} &middot; distance <span class="${c.ok?"green":"red"}">${sg(c.dist,2)}</span> pts</div></div>`;
   const dd=new Date(w.since+"T12:00:00").toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"});
-  const txt={"SWING OK":"All three conditions pass. Trend structure supports holding swing positions for weeks.","CAUTION":"Some conditions pass, but not all three. Size down or wait for all three.","NO SWINGS":"None of the conditions pass. Trend structure does not support multi-week swings."}[w.state];
+  const txt={"SWING OK":"All conditions pass. Trend structure supports holding swing positions for weeks.","CAUTION":"Some conditions pass, but not all. Size down or wait for all to pass.","NO SWINGS":"None of the conditions pass. Trend structure does not support multi-week swings."}[w.state];
   el.innerHTML=`<h2>QQQ Swing Filter <span class="pts mute">${w.fast}/${w.mid}/${w.slow} EMA</span></h2>
-   <div class="name">${w.state}</div><div class="risk">${w.npass} of 3 passing</div>
+   <div class="name">${w.state}</div><div class="risk">${w.npass} of ${w.nconds} passing</div>
    <div class="sub" style="margin:10px 0 8px">${txt}</div>
-   ${row(w.c0)}${row(w.c1)}${row(w.c2)}
+   ${row(w.c0)}${row(w.c1)}${row(w.c2)}${vixRow(w.c3)}
    <div class="meta-row" style="margin-top:6px">
      <div><div class="k">Days in this state</div><div class="v">${w.days}</div></div>
      <div><div class="k">${w.prev?"Flipped to this state":"In this state since"}</div><div class="v">${dd}</div></div>

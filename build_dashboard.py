@@ -23,6 +23,7 @@ SPARK_DAYS = 120
 STALE_DAYS = 5
 # QQQ swing filter lengths (EMAs). Change here if needed.
 SWING_FAST, SWING_MID, SWING_SLOW = 10, 20, 50
+SWING_VIX_MAX = 20.0   # VIX daily close must be below this
 
 # ticker -> (label, fallbacks)
 UNIVERSE = {
@@ -314,8 +315,13 @@ def main():
     ef, em, es = ema(qqq, SWING_FAST), ema(qqq, SWING_MID), ema(qqq, SWING_SLOW)
     ok_df = ((ef > em) & (em > es)).where(es.notna() & qqq.notna())
     c0, c1, c2 = (qqq > em), (ef > em), (em > es)
-    npass = c0.astype(int) + c1.astype(int) + c2.astype(int)
-    state = npass.map(lambda n: "SWING OK" if n == 3 else ("NO SWINGS" if n == 0 else "CAUTION"))
+    has_vix = "^VIX" in P
+    vx = P["^VIX"] if has_vix else None  # already aligned to QQQ/SPY dates, last value carried forward (max 5 days)
+    c3 = (vx < SWING_VIX_MAX) if has_vix else None
+    nconds = 4 if has_vix else 3
+    npass = c0.astype(int) + c1.astype(int) + c2.astype(int) + (c3.astype(int) if has_vix else 0)
+    if has_vix: npass = npass.where(vx.notna())
+    state = npass.dropna().map(lambda n: "SWING OK" if n == nconds else ("NO SWINGS" if n == 0 else "CAUTION"))
     state = state.iloc[SWING_SLOW * 3:]  # let the slow EMA settle
     runlen = 1
     for i in range(len(state) - 2, -1, -1):
@@ -328,8 +334,12 @@ def main():
         return dict(a=la, b=lb, va=va, vb=vb, gap=(va / vb - 1) * 100, ok=bool(va > vb))
     swing = dict(fast=SWING_FAST, mid=SWING_MID, slow=SWING_SLOW, close=float(qqq.iloc[last]),
                  c0=cond(qqq, em, "Close", SWING_MID), c1=cond(ef, em, SWING_FAST, SWING_MID), c2=cond(em, es, SWING_MID, SWING_SLOW),
-                 npass=int(npass.iloc[last]), state=state.iloc[-1], days=runlen, since=flip_date.strftime("%Y-%m-%d"), prev=prev_state,
+                 c3=(dict(vix=float(vx.iloc[last]), limit=SWING_VIX_MAX, dist=float(vx.iloc[last] - SWING_VIX_MAX), ok=bool(vx.iloc[last] < SWING_VIX_MAX),
+                          asof=meta["^VIX"]["last"]) if has_vix and not pd.isna(vx.iloc[last]) else None),
+                 nconds=nconds, npass=int(npass.dropna().iloc[-1]), state=state.iloc[-1], days=runlen, since=flip_date.strftime("%Y-%m-%d"), prev=prev_state,
                  trading_days_note="Trading days in the current state, counting the as-of day.")
+    if swing["c3"] is None and has_vix: swing["nconds"] = 3
+    if not has_vix: gaps.append("VIX unavailable: QQQ swing filter uses 3 conditions only.")
     chart["ema10"] = ser(ef.iloc[sl], 2); chart["ema50"] = ser(es.iloc[sl], 2)
     # regime history stats
     rs = reg.iloc[sl].dropna()
