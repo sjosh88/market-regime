@@ -24,7 +24,8 @@ h1 span{color:var(--blue)}
 .asof .date{font-family:var(--mono);font-size:20px;font-weight:700;color:var(--text)}
 .asof .gen{font-size:11px;color:var(--dim)}
 .grid{display:grid;gap:16px}
-.g-hero{grid-template-columns:minmax(300px,1fr) minmax(340px,1.5fr)}
+.g-hero{grid-template-columns:minmax(260px,1fr) minmax(260px,1fr) minmax(320px,1.35fr)}
+@media(max-width:1250px){.g-hero{grid-template-columns:1fr 1fr}.g-hero #contrib{grid-column:1/-1}}
 .g-2{grid-template-columns:repeat(auto-fit,minmax(420px,1fr))}
 .g-tv{grid-template-columns:minmax(0,1.45fr) minmax(0,1fr)}
 .g-3{grid-template-columns:repeat(auto-fit,minmax(340px,1fr))}
@@ -52,6 +53,13 @@ h1 span{color:var(--blue)}
 .meta-row .k{font-size:10px;text-transform:uppercase;letter-spacing:1px;color:var(--mute)}
 .meta-row .v{font-family:var(--mono);font-size:15px;font-weight:600}
 .note-box{margin-top:12px;padding:8px 10px;border-radius:8px;background:#f59e0b14;border:1px solid #f59e0b44;color:#fbd38d;font-size:12px}
+/* swing filter */
+.cond{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.cond .badge{grid-row:span 2;width:44px;height:26px;border-radius:6px;font-size:11px;font-weight:800;display:flex;align-items:center;justify-content:center;letter-spacing:.6px}
+.cond .badge.pass{background:#22c55e22;color:var(--green);border:1px solid #22c55e66}
+.cond .badge.fail{background:#ef444422;color:var(--red);border:1px solid #ef444466}
+.cond .ct{font-weight:600;font-size:13px}
+.cond .cv{font-family:var(--mono);font-size:12px;color:var(--mute)}
 /* contribution */
 .grp{margin-bottom:12px}
 .grp .gh{display:flex;justify-content:space-between;font-size:12px;font-weight:600;margin-bottom:4px}
@@ -124,12 +132,13 @@ footer{margin-top:30px;color:var(--dim);font-size:11px;border-top:1px solid var(
 
   <div class="grid g-hero">
     <div class="card verdict" id="verdict"></div>
+    <div class="card verdict" id="swing"></div>
     <div class="card" id="contrib"></div>
   </div>
 
   <div class="section">Charts</div>
   <div class="grid">
-    <div class="card"><h2>QQQ price, 20 EMA / 50 SMA / 200 SMA, shaded by regime</h2>
+    <div class="card"><h2>QQQ price, 10/20 EMA, 50 SMA, 200 SMA (click legend to add 50 EMA), shaded by regime</h2>
       <div class="legend" id="regLegend"></div><div id="chartQQQ" class="chart"></div></div>
     <div class="card"><h2>Regime score history (3-day average of composite, -100 to +100)</h2><div id="chartScore" class="chart sm"></div>
       <div class="cdn">Charts load Plotly from a CDN and need an internet connection. All tables, scores and sparklines work offline.</div></div>
@@ -215,6 +224,27 @@ $("asof").textContent=D.asof_pretty; $("gen").textContent="Last updated "+D.gene
      <div><div class="k">Days in regime</div><div class="v">${v.days_in_regime}</div></div>
    </div>
    <div class="sub" style="margin-top:10px">Share of time in each regime since ${v.histStart}: ${dist}</div>${note}`;
+})();
+
+/* swing filter */
+(function(){
+  const w=D.swing, el=$("swing");
+  const map={"SWING OK":C.green,"CAUTION":C.amber,"NO SWINGS":C.red};
+  const col=map[w.state]; el.style.setProperty("--vc",col);
+  const row=c=>`<div class="cond"><div class="badge ${c.ok?"pass":"fail"}">${c.ok?"PASS":"FAIL"}</div><div class="ct">${c.a} EMA ${c.ok?"above":"below"} ${c.b} EMA</div>
+    <div class="cv">${nf(c.va)} vs ${nf(c.vb)} &middot; gap <span class="${c.ok?"green":"red"}">${sg(c.gap,2,"%")}</span></div></div>`;
+  const dd=new Date(w.since+"T12:00:00").toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"});
+  const txt={"SWING OK":"Both conditions pass. Trend structure supports holding swing positions for weeks.","CAUTION":"Only one condition passes. Size down or wait for both.","NO SWINGS":"Neither condition passes. Trend structure does not support multi-week swings."}[w.state];
+  el.innerHTML=`<h2>QQQ Swing Filter <span class="pts mute">${w.fast}/${w.mid}/${w.slow} EMA</span></h2>
+   <div class="name">${w.state}</div><div class="risk">${(w.c1.ok?1:0)+(w.c2.ok?1:0)} of 2 pass</div>
+   <div class="sub" style="margin:10px 0 8px">${txt}</div>
+   ${row(w.c1)}${row(w.c2)}
+   <div class="meta-row" style="margin-top:6px">
+     <div><div class="k">Days in this state</div><div class="v">${w.days}</div></div>
+     <div><div class="k">${w.prev?"Flipped to this state":"In this state since"}</div><div class="v">${dd}</div></div>
+     ${w.prev?`<div><div class="k">Previous state</div><div class="v" style="color:${map[w.prev]}">${w.prev}</div></div>`:""}
+   </div>
+   <div class="sub" style="margin-top:8px">Separate from the composite score. QQQ close ${nf(w.close)}. Days are trading days.</div>`;
 })();
 
 /* contribution */
@@ -336,7 +366,9 @@ rows("Breadth","breadth"); rows("Risk appetite","risk");
   const cfg={displayModeBar:false,responsive:true};
   Plotly.newPlot("chartQQQ",[
     {x,y:c.qqq,name:"QQQ",type:"scatter",mode:"lines",line:{color:"#e6edf5",width:2}},
+    {x,y:c.ema10,name:"10 EMA",type:"scatter",mode:"lines",line:{color:"#a78bfa",width:1.2}},
     {x,y:c.ema20,name:"20 EMA",type:"scatter",mode:"lines",line:{color:"#38bdf8",width:1.3}},
+    {x,y:c.ema50,name:"50 EMA",type:"scatter",mode:"lines",line:{color:"#34d399",width:1.2,dash:"dash"},visible:"legendonly"},
     {x,y:c.sma50,name:"50 SMA",type:"scatter",mode:"lines",line:{color:"#f59e0b",width:1.3}},
     {x,y:c.sma200,name:"200 SMA",type:"scatter",mode:"lines",line:{color:"#ef4444",width:1.5,dash:"dot"}}
   ],Object.assign({},base,{shapes:shade,yaxis:Object.assign({},base.yaxis,{tickprefix:"$"})}),cfg);

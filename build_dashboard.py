@@ -21,6 +21,8 @@ PERIOD = "4y"          # fetch; 200 SMA + slope needs ~220 bars of warmup
 SHOW_DAYS = 504        # ~2 years of trading days shown/embedded
 SPARK_DAYS = 120
 STALE_DAYS = 5
+# QQQ swing filter lengths (EMAs). Change here if needed.
+SWING_FAST, SWING_MID, SWING_SLOW = 10, 20, 50
 
 # ticker -> (label, fallbacks)
 UNIVERSE = {
@@ -308,6 +310,27 @@ def main():
         spy=ser(spy.iloc[sl], 2),
         score=ser(score.iloc[sl], 2), raw=ser(raw.iloc[sl], 2), regime=[x if x else None for x in reg.iloc[sl]],
     )
+    # ---- QQQ swing filter (separate from the composite score) ----
+    ef, em, es = ema(qqq, SWING_FAST), ema(qqq, SWING_MID), ema(qqq, SWING_SLOW)
+    ok_df = ((ef > em) & (em > es)).where(es.notna() & qqq.notna())
+    c1, c2 = (ef > em), (em > es)
+    npass = (c1.astype(int) + c2.astype(int))
+    state = npass.map({2: "SWING OK", 1: "CAUTION", 0: "NO SWINGS"})
+    state = state.iloc[SWING_SLOW * 3:]  # let the slow EMA settle
+    runlen = 1
+    for i in range(len(state) - 2, -1, -1):
+        if state.iloc[i] == state.iloc[-1]: runlen += 1
+        else: break
+    flip_date = state.index[-runlen]
+    prev_state = state.iloc[-runlen - 1] if len(state) > runlen else None
+    def cond(a, b, la, lb):
+        va, vb = float(a.iloc[last]), float(b.iloc[last])
+        return dict(a=la, b=lb, va=va, vb=vb, gap=(va / vb - 1) * 100, ok=bool(va > vb))
+    swing = dict(fast=SWING_FAST, mid=SWING_MID, slow=SWING_SLOW, close=float(qqq.iloc[last]),
+                 c1=cond(ef, em, SWING_FAST, SWING_MID), c2=cond(em, es, SWING_MID, SWING_SLOW),
+                 state=state.iloc[-1], days=runlen, since=flip_date.strftime("%Y-%m-%d"), prev=prev_state,
+                 trading_days_note="Trading days in the current state, counting the as-of day.")
+    chart["ema10"] = ser(ef.iloc[sl], 2); chart["ema50"] = ser(es.iloc[sl], 2)
     # regime history stats
     rs = reg.iloc[sl].dropna()
     dist = rs.value_counts(normalize=True).mul(100).round(1).to_dict()
@@ -325,7 +348,7 @@ def main():
                      days_in_regime=run, dist=dist, histStart=chart["dates"][0] if chart["dates"][0] > first_valid.strftime("%Y-%m-%d") else first_valid.strftime("%Y-%m-%d")),
         bands=[dict(min=b[0] if b[0] > -1e8 else -100, name=b[1], risk=b[2], color=b[3]) for b in BANDS],
         groups=list(groups.values()), components=comp_out, excluded=excluded,
-        trend=trend_rows, tiles=tiles, vol=vix_tile, sectors=sec, chart=chart,
+        swing=swing, trend=trend_rows, tiles=tiles, vol=vix_tile, sectors=sec, chart=chart,
         gaps=gaps, meta={k: v for k, v in meta.items()},
         weights_total=int(sum(c["weight"] for c in comps)),
     )
@@ -337,6 +360,7 @@ def main():
     print(f"As of {data['asof']}: score {cur_score:+.1f} (raw {cur_raw:+.1f}) -> {cname} / {crisk}")
     for g in groups.values(): print(f"  {g['name']:<14}{g['points']:+6.1f} / {g['maxpoints']:.1f}")
     for c in comp_out: print(f"  {c['id']:<10}{c['label']:<42} val={c['value'] if c['value'] is None else round(c['value'],3)!s:<9} sig={c['signal']} pts={c['points']}")
+    print("SWING:", json.dumps(swing))
     for g in gaps: print("GAP:", g)
 
 
