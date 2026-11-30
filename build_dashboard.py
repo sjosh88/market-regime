@@ -42,7 +42,8 @@ UNIVERSE = {
 SECTORS = ["XLK", "XLF", "XLV", "XLY", "XLP", "XLE", "XLI", "XLB", "XLU", "XLRE", "XLC"]
 
 
-def fetch_one(tk, tries=3):
+def fetch_one(tk, tries=5):
+    err = None
     for i in range(tries):
         try:
             df = yf.Ticker(tk).history(period=PERIOD, interval="1d", auto_adjust=True)
@@ -52,7 +53,9 @@ def fetch_one(tk, tries=3):
                 return s[~s.index.duplicated(keep="last")]
         except Exception as e:  # noqa
             err = e
-        time.sleep(1.5)
+        time.sleep(3)
+    if err:
+        print(f"fetch_one({tk}) failed after {tries} tries: {err}")
     return None
 
 
@@ -295,12 +298,16 @@ def series_from_cache(cache, idx):
 def compute_nhnl(idx, gaps):
     """Nasdaq-listed common-stock net new 52-week highs/lows, aligned to `idx`."""
     source_base = "Nasdaq-listed common stocks, 52-week highs minus 52-week lows, computed from Yahoo Finance daily highs and lows (not the official HIGQ/LOWQ feed)."
+    cache = load_nhnl_cache()
     try:
         tickers, list_src = fetch_nasdaq_common()
     except Exception as e:
-        gaps.append(f"Nasdaq symbol directory could not be fetched ({e}). Chart shading is omitted.")
-        return dict(ok=False, source=source_base, error=str(e))
-    cache = load_nhnl_cache()
+        if cache is not None:
+            gaps.append(f"Nasdaq symbol directory could not be fetched ({e}); using cached highs/lows history.")
+            tickers, list_src = [], f"(symbol list failed; cache used)"
+        else:
+            gaps.append(f"Nasdaq symbol directory could not be fetched ({e}). Chart shading is omitted.")
+            return dict(ok=False, source=source_base, error=str(e))
     asof = pd.Timestamp(idx[-1]).normalize()
     last_cached = pd.Timestamp(cache["date"].max()).normalize() if cache is not None else None
 
@@ -308,7 +315,9 @@ def compute_nhnl(idx, gaps):
     n_ok = 0
     mode = "cache"
     elapsed = 0.0
-    if cache is not None and last_cached >= asof:
+    if cache is not None and (last_cached >= asof or not tickers):
+        if last_cached < asof:
+            gaps.append(f"Nasdaq highs/lows cache ends {last_cached.date()}; could not refresh to {asof.date()}.")
         nh, nl, net, n_ok = series_from_cache(cache, idx)
         print(f"NHNL: using cache through {last_cached.date()} ({len(cache)} days, n={n_ok})")
     else:
@@ -321,7 +330,12 @@ def compute_nhnl(idx, gaps):
             start = (asof - pd.Timedelta(days=int(365 * 3.2))).strftime("%Y-%m-%d")
             mode = "full"
         print(f"NHNL: {mode} download of {len(tickers)} tickers from {start} ...")
-        high, low, n_dl, elapsed = download_nasdaq_prices(tickers, start)
+        try:
+            high, low, n_dl, elapsed = download_nasdaq_prices(tickers, start)
+        except Exception as e:
+            print(f"NHNL: download raised {e}")
+            high, low, n_dl, elapsed = None, None, 0, 0.0
+            gaps.append(f"Nasdaq net highs/lows download error ({e}).")
         if high is None:
             if cache is not None:
                 gaps.append("Nasdaq net highs/lows price download failed; using cached history (may be stale).")
@@ -333,21 +347,28 @@ def compute_nhnl(idx, gaps):
         else:
             cnh, cnl, cnet, n_ok = counts_from_prices(high, low)
             if cnh is None or n_ok < 200:
-                gaps.append(f"Nasdaq net highs/lows: only {n_ok} names had enough history. Chart shading is omitted.")
-                return dict(ok=False, source=source_base + " " + list_src, n=n_ok)
-            if incremental and cache is not None:
-                old_nh, old_nl, old_net, old_n = series_from_cache(cache, cnh.index.union(idx))
-                # Keep cached values through last_cached; overwrite/append computed days after that.
-                new_days = cnh.index[cnh.index > last_cached]
-                nh = old_nh.copy(); nl = old_nl.copy()
-                nh.loc[new_days] = cnh.loc[new_days]
-                nl.loc[new_days] = cnl.loc[new_days]
-                n_ok = n_ok or old_n
-            else:
-                nh, nl = cnh, cnl
-            nh, nl = nh.reindex(idx), nl.reindex(idx)
-            net = nh - nl
-            save_nhnl_cache(nh, nl, n_ok)
+                if cache is not None:
+                    gaps.append(f"Nasdaq net highs/lows: only {n_ok} names had enough history; using cached history.")
+                    nh, nl, net, n_ok = series_from_cache(cache, idx)
+                    mode = "cache-fallback"
+                    cnh = None  # skip the save/merge path
+                else:
+                    gaps.append(f"Nasdaq net highs/lows: only {n_ok} names had enough history. Chart shading is omitted.")
+                    return dict(ok=False, source=source_base + " " + list_src, n=n_ok)
+            if cnh is not None:
+                if incremental and cache is not None:
+                    old_nh, old_nl, old_net, old_n = series_from_cache(cache, cnh.index.union(idx))
+                    # Keep cached values through last_cached; overwrite/append computed days after that.
+                    new_days = cnh.index[cnh.index > last_cached]
+                    nh = old_nh.copy(); nl = old_nl.copy()
+                    nh.loc[new_days] = cnh.loc[new_days]
+                    nl.loc[new_days] = cnl.loc[new_days]
+                    n_ok = n_ok or old_n
+                else:
+                    nh, nl = cnh, cnl
+                nh, nl = nh.reindex(idx), nl.reindex(idx)
+                net = nh - nl
+                save_nhnl_cache(nh, nl, n_ok)
         print(f"NHNL: {mode} done in {elapsed:.0f}s, universe={n_ok}")
 
     if net is None:
@@ -379,10 +400,31 @@ def confirm_state(raw, n):
     return pd.Series(out, index=raw.index)
 
 
+def expected_asof_after_close():
+    """On a weekday after 4:00 PM America/Chicago, today's date; otherwise None (no stale check)."""
+    now = dt.datetime.now(ZoneInfo("America/Chicago"))
+    if now.weekday() < 5 and (now.hour, now.minute) >= (16, 0):
+        return now.date()
+    return None
+
+
 def main():
     series, meta, gaps = load()
+    expected = expected_asof_after_close()
+    for attempt in range(3):
+        q_asof = series["QQQ"].index[-1].date() if "QQQ" in series else None
+        if "SPY" in series and "QQQ" in series and (expected is None or q_asof >= expected):
+            break
+        print(f"Data incomplete or stale (QQQ asof={q_asof}, expected={expected}); retry {attempt + 1}/3 in 20s")
+        time.sleep(20)
+        series, meta, gaps = load()
     if "SPY" not in series or "QQQ" not in series:
         sys.exit("FATAL: SPY or QQQ could not be fetched; cannot build.")
+    q_asof = series["QQQ"].index[-1].date()
+    if expected is not None and q_asof < expected:
+        print(f"REFRESH_STATUS=stale asof={q_asof} expected={expected}")
+    else:
+        print(f"REFRESH_STATUS=ok asof={q_asof}")
     idx = series["SPY"].index
     # align everything to SPY trading calendar (BTC etc. forward-filled over weekends/holidays)
     P = pd.DataFrame({k: v.reindex(idx.union(v.index)).ffill(limit=5).reindex(idx) for k, v in series.items()})
