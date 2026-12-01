@@ -74,11 +74,20 @@ svg.spark{display:block;width:92px;height:30px}
 .tile .tv{font-family:var(--mono);font-size:20px;font-weight:700;margin:3px 0}
 .tile .tc{font-size:11px;font-family:var(--mono);color:var(--mute)}
 .tile svg.spark{width:100%;height:32px;margin-top:6px}
+.tile .rets{display:grid;gap:7px;margin-top:6px}
+.tile .rets .row{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-family:var(--mono)}
+.tile .rets .k{font-size:11px;color:var(--mute);letter-spacing:.4px}
+.tile .rets .n{font-size:16px;font-weight:700}
 .chart{width:100%;height:440px}
 .chart.nhnl{height:560px}
 .chart .fail{height:100%;display:flex;align-items:center;justify-content:center;text-align:center;color:var(--amber);border:1px dashed #f59e0b66;border-radius:8px;padding:20px}
-.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:11px;color:var(--mute);margin:-4px 0 6px}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:11px;color:var(--mute);margin:0}
 .legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.chart-tools{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 16px;margin:-4px 0 8px}
+.range-btns{display:flex;gap:6px}
+.range-btns button{background:#0b121b;border:1px solid var(--line);color:var(--mute);border-radius:6px;padding:3px 10px;font-size:11px;cursor:pointer;font-family:var(--sans);letter-spacing:.4px}
+.range-btns button:hover{color:var(--text);border-color:#5b6b80}
+.range-btns button.on{color:var(--text);border-color:#38bdf8;background:#12233a}
 .cdn{font-size:11px;color:var(--dim);margin-top:6px}
 .nhnl-cap{font-size:12px;color:var(--mute);margin-top:8px;line-height:1.55}
 .nhnl-cap b{color:var(--text);font-weight:600}
@@ -107,7 +116,10 @@ footer{margin-top:30px;color:var(--dim);font-size:11px;border-top:1px solid var(
 
   <div class="section">Charts</div>
   <div class="card"><h2>INDEX NEW HIGHS/LOW REGIME</h2>
-    <div class="legend" id="regLegend"></div>
+    <div class="chart-tools">
+      <div class="legend" id="regLegend"></div>
+      <div class="range-btns" id="nhnlRange"></div>
+    </div>
     <div id="chartQQQ" class="chart nhnl"></div>
     <div class="nhnl-cap" id="nhnlCap"></div>
     <div class="cdn">Charts load Plotly from a CDN and need an internet connection. All tables and sparklines work offline.</div>
@@ -196,11 +208,17 @@ $("asof").textContent=D.asof_pretty; $("gen").textContent="Last updated "+D.gene
 (function(){
   const v=D.vol, el=$("volTiles");
   if(!v){el.innerHTML='<div class="mute">VIX data could not be fetched.</div>';return}
-  const mk=(title,val,sub,spk)=>`<div class="tile"><div class="tl"><span>${title}</span></div><div class="tv">${val}</div><div class="tc">${sub}</div>${spark(spk,C.blue)}</div>`;
-  let h=mk("VIX",nf(v.vix,2),`VIX3M ${v.vix3m==null?"n/a":nf(v.vix3m,2)}`,v.sparkVix);
-  h+= v.ratio==null?`<div class="tile"><div class="tl"><span>VIX / VIX3M</span></div><div class="tv mute">n/a</div><div class="tc">VIX3M not available</div></div>`
-     : mk("VIX / VIX3M",nf(v.ratio,3),v.ratio>=1?"Inverted (front-month fear)":v.ratio>=0.9?"Flat to mildly contango":"Normal contango",v.sparkTerm);
-  h+=mk("SPY ATR% (14d)",v.atrp==null?"n/a":nf(v.atrp,2)+"%",v.atr_pctile==null?"":`${nf(v.atr_pctile,0)}th percentile of past year`,v.sparkAtr);
+  const ret=(k,val)=>`<div class="row"><span class="k">${k}</span><span class="n ${cls(val)}">${sg(val,2,"%")}</span></div>`;
+  let h=`<div class="tile"><div class="tl"><span>VIX</span></div><div class="tv">${nf(v.vix,2)}</div>${spark(v.sparkVix,C.blue)}</div>`;
+  h+=`<div class="tile"><div class="tl"><span>VIX returns</span></div>
+    <div class="rets">${ret("1D",v.vix_ret_1d)}${ret("1W",v.vix_ret_1w)}${ret("1M",v.vix_ret_1m)}</div></div>`;
+  const atrSub=["1W "+sg(v.atr_chg_1w,2,"%"),"1M "+sg(v.atr_chg_1m,2,"%")].map((s,i)=>{
+    const val=i===0?v.atr_chg_1w:v.atr_chg_1m;
+    return `<span class="${cls(val)}">${s}</span>`;
+  }).join(" &middot; ");
+  h+=`<div class="tile"><div class="tl"><span>QQQ ATR% (14d)</span></div>
+    <div class="tv">${v.atrp==null?"n/a":nf(v.atrp,2)+"%"}</div>
+    <div class="tc">${atrSub}</div>${spark(v.sparkAtr,C.blue)}</div>`;
   el.innerHTML=h;
 })();
 
@@ -249,7 +267,7 @@ $("asof").textContent=D.asof_pretty; $("gen").textContent="Last updated "+D.gene
 (function(){
   $("howto").innerHTML=`<p style="margin:0 0 8px"><b>QQQ Swing Filter rules:</b> GREEN (SWING OK) needs all 4: (1) QQQ closes above its 20-day EMA, (2) QQQ 10 EMA above 20 EMA, (3) QQQ 20 EMA above 50 EMA, (4) VIX is not in an uptrend, meaning it fails when VIX 10 EMA &gt; 20 EMA &gt; 50 EMA. AMBER (CAUTION) is 1 to 3 passing. RED (NO SWINGS) is none passing. The displayed light changes only after the raw state holds the new value for 3 closes in a row. Days in state and the flip date use the confirmed light.</p>
   <p style="margin:0 0 8px"><b>INDEX NEW HIGHS/LOW REGIME:</b> The QQQ chart is shaded BULL or BEAR from net new 52-week highs across Nasdaq-listed common stocks (new 52-week highs minus new 52-week lows). The shade turns green on the 3rd consecutive day of positive net, and red on the 3rd consecutive day of negative net. Otherwise the background is unshaded (no carry-forward). This is separate from the swing filter.</p>
-  <p style="margin:0 0 8px"><b>Volatility:</b> VIX, the VIX / VIX3M term structure, and SPY ATR% (14-day) with its percentile versus the past year.</p>
+  <p style="margin:0 0 8px"><b>Volatility:</b> VIX level; VIX 1-day, 1-week (5 trading days) and 1-month (21 trading days) percent change; and QQQ ATR% (14-day Wilder) with its percent change over the same 1-week and 1-month windows.</p>
   <p style="margin:0 0 8px"><b>Breadth proxy:</b> RSP/SPY (equal-weight vs cap-weight) and IWM/SPY (small caps vs large), each shown versus its own 50 SMA.</p>
   <p style="margin:0 0 8px"><b>Macro:</b> 10-year yield, the US dollar, gold, oil and bitcoin, with 1-day and 1-month change and (except the yield) distance versus the 50 SMA.</p>
   <p style="margin:0"><b>Sector leadership:</b> the 11 SPDR sector ETFs, ranked by the average of 1-month and 3-month return ranks. Ties break to the higher 3-month return.</p>`;
@@ -281,25 +299,118 @@ $("asof").textContent=D.asof_pretty; $("gen").textContent="Last updated "+D.gene
     :`Rule: shades green on the 3rd consecutive day of positive net 52-week highs, red on the 3rd consecutive day of negative net. Unshaded otherwise. Data: ${N.source} Current: ${curLabel}. Today: ${N.today_highs} new highs, ${N.today_lows} new lows, net ${netStr}.`;
   const base={paper_bgcolor:"rgba(0,0,0,0)",plot_bgcolor:"rgba(0,0,0,0)",font:{color:"#8696aa",size:11,family:"system-ui,sans-serif"},margin:{l:48,r:16,t:8,b:30},
     xaxis:{gridcolor:"#16212f",linecolor:"#1e2a3a",rangeslider:{visible:false}},yaxis:{gridcolor:"#16212f",linecolor:"#1e2a3a",zeroline:false},hovermode:"x unified",legend:{orientation:"h",y:1.12,x:0}};
-  const cfg={displayModeBar:false,responsive:true};
+  const cfg={displayModeBar:true,displaylogo:false,responsive:true,scrollZoom:true,
+    modeBarButtonsToRemove:["lasso2d","select2d","autoScale2d","toImage","hoverClosestCartesian","hoverCompareCartesian"]};
   const net=c.net||[], netCol=net.map(v=>v==null?"#5b6b80":(v>=0?C.green:C.red));
+  const last=x.length-1;
+  const lastX=x[last], lastQ=c.qqq[last];
+  const windows={"3M":63,"6M":126,"1Y":252,"All":null};
+  const asTime=v=>{
+    if(v==null||v==="")return null;
+    if(typeof v==="number")return v;
+    const t=Date.parse(String(v).slice(0,10)+"T00:00:00");
+    return isNaN(t)?null:t;
+  };
+  const padEnd=()=>{
+    const d=new Date(asTime(lastX));
+    d.setDate(d.getDate()+3);
+    const m=String(d.getMonth()+1).padStart(2,"0"), day=String(d.getDate()).padStart(2,"0");
+    return d.getFullYear()+"-"+m+"-"+day;
+  };
+  const rangeFor=n=>{
+    const start=n==null?x[0]:x[Math.max(0,x.length-n)];
+    return [start, padEnd()];
+  };
+  let fitting=false;
+  function fitY(){
+    const gd=$("chartQQQ");
+    if(!gd||!gd.layout||!gd.layout.xaxis)return;
+    const xr=gd.layout.xaxis.range||rangeFor(63);
+    const t0=asTime(xr[0]), t1=asTime(xr[1]);
+    if(t0==null||t1==null)return;
+    let pmin=Infinity,pmax=-Infinity,nmin=Infinity,nmax=-Infinity;
+    (gd.data||[]).forEach(tr=>{
+      if(tr.visible===false||tr.visible==="legendonly")return;
+      const ys=tr.y||[], xs=tr.x||x;
+      for(let i=0;i<xs.length;i++){
+        const t=asTime(xs[i]), v=ys[i];
+        if(t==null||t<t0||t>t1||v==null||isNaN(v))continue;
+        if(tr.yaxis==="y2"){nmin=Math.min(nmin,v);nmax=Math.max(nmax,v)}
+        else{pmin=Math.min(pmin,v);pmax=Math.max(pmax,v)}
+      }
+    });
+    const pad=(mn,mx,frac)=>{
+      if(!isFinite(mn)||!isFinite(mx))return undefined;
+      if(mn===mx){const d=Math.abs(mn)*0.02||1;mn-=d;mx+=d}
+      const p=(mx-mn)*frac;
+      return [mn-p,mx+p];
+    };
+    const pr=pad(pmin,pmax,0.07);
+    let nr=pad(nmin,nmax,0.10);
+    if(nr){if(nr[0]>0)nr[0]=0;if(nr[1]<0)nr[1]=0}
+    const upd={};
+    if(pr){upd["yaxis.autorange"]=false;upd["yaxis.range"]=pr}
+    if(nr){upd["yaxis2.autorange"]=false;upd["yaxis2.range"]=nr}
+    if(!Object.keys(upd).length)return;
+    fitting=true;
+    return Plotly.relayout(gd,upd).then(()=>{fitting=false},()=>{fitting=false});
+  }
+  function setWindow(label){
+    const xr=rangeFor(windows[label]);
+    document.querySelectorAll("#nhnlRange button").forEach(b=>b.classList.toggle("on",b.dataset.w===label));
+    fitting=true;
+    return Plotly.relayout("chartQQQ",{"xaxis.range":xr,"xaxis.autorange":false}).then(()=>{fitting=false;return fitY()});
+  }
+  $("nhnlRange").innerHTML=["3M","6M","1Y","All"].map(w=>`<button type="button" data-w="${w}"${w==="3M"?' class="on"':""}>${w}</button>`).join("");
+  $("nhnlRange").addEventListener("click",e=>{
+    const b=e.target.closest("button[data-w]");
+    if(b) setWindow(b.dataset.w);
+  });
+  const todayLabel=lastQ==null?"":("$"+nf(lastQ,2));
   Plotly.newPlot("chartQQQ",[
-    {x,y:c.qqq,name:"QQQ",type:"scatter",mode:"lines",line:{color:"#e6edf5",width:2},yaxis:"y"},
-    {x,y:c.ema10,name:"10 EMA",type:"scatter",mode:"lines",line:{color:"#a78bfa",width:1.2},yaxis:"y"},
-    {x,y:c.ema20,name:"20 EMA",type:"scatter",mode:"lines",line:{color:"#38bdf8",width:1.3},yaxis:"y"},
+    {x,y:c.qqq,name:"QQQ",type:"scatter",mode:"lines",line:{color:"#e6edf5",width:2.2},yaxis:"y"},
+    {x,y:c.ema10,name:"10 EMA",type:"scatter",mode:"lines",line:{color:"#a78bfa",width:1.3},yaxis:"y"},
+    {x,y:c.ema20,name:"20 EMA",type:"scatter",mode:"lines",line:{color:"#38bdf8",width:1.4},yaxis:"y"},
     {x,y:c.ema50,name:"50 EMA",type:"scatter",mode:"lines",line:{color:"#34d399",width:1.2,dash:"dash"},visible:"legendonly",yaxis:"y"},
     {x,y:c.sma50,name:"50 SMA",type:"scatter",mode:"lines",line:{color:"#f59e0b",width:1.3},yaxis:"y"},
     {x,y:c.sma200,name:"200 SMA",type:"scatter",mode:"lines",line:{color:"#ef4444",width:1.5,dash:"dot"},yaxis:"y"},
-    {x,y:net,name:"Net highs/lows",type:"bar",marker:{color:netCol},yaxis:"y2",hovertemplate:"Net %{y}<extra></extra>"}
+    {x,y:net,name:"Net highs/lows",type:"bar",marker:{color:netCol},yaxis:"y2",hovertemplate:"Net %{y}<extra></extra>"},
+    {x:[lastX],y:[lastQ],name:"Today",type:"scatter",mode:"markers+text",text:[todayLabel],textposition:"middle right",
+      textfont:{color:"#e6edf5",size:11,family:"system-ui,sans-serif"},
+      marker:{size:10,color:"#e6edf5",line:{width:2,color:"#0a0e14"}},
+      cliponaxis:false,showlegend:false,hovertemplate:"Today %{x}<br>QQQ %{y:.2f}<extra></extra>",yaxis:"y"}
   ],Object.assign({},base,{
     shapes:shade,
-    yaxis:Object.assign({},base.yaxis,{tickprefix:"$",domain:[0.34,1]}),
-    yaxis2:{title:"Net NH-NL",titlefont:{size:10,color:"#8696aa"},gridcolor:"#16212f",linecolor:"#1e2a3a",zeroline:true,zerolinecolor:"#5b6b80",domain:[0,0.24],anchor:"x"},
-    xaxis:Object.assign({},base.xaxis,{domain:[0,1]}),
-    margin:Object.assign({},base.margin,{l:52,t:28,b:32}),
+    yaxis:Object.assign({},base.yaxis,{tickprefix:"$",domain:[0.34,1],autorange:false}),
+    yaxis2:{title:"Net NH-NL",titlefont:{size:10,color:"#8696aa"},gridcolor:"#16212f",linecolor:"#1e2a3a",zeroline:true,zerolinecolor:"#5b6b80",domain:[0,0.24],anchor:"x",autorange:false},
+    xaxis:Object.assign({},base.xaxis,{domain:[0,1],range:rangeFor(63),autorange:false}),
+    margin:Object.assign({},base.margin,{l:52,r:64,t:36,b:32}),
     barmode:"relative",
-    legend:Object.assign({},base.legend,{y:1.14})
-  }),cfg);
+    dragmode:"zoom",
+    legend:Object.assign({},base.legend,{y:1.12})
+  }),cfg).then(gd=>{
+    fitY();
+    gd.on("plotly_relayout",ev=>{
+      if(fitting)return;
+      const keys=Object.keys(ev||{});
+      if(keys.some(k=>k==="xaxis.range"||k==="xaxis.range[0]"||k==="xaxis.range[1]"||k==="xaxis.autorange")){
+        const xr=(gd.layout.xaxis&&gd.layout.xaxis.range)||[];
+        const t0=asTime(xr[0]);
+        let match=null;
+        if(t0!=null){
+          for(const [lab,n] of Object.entries(windows)){
+            const start=asTime(rangeFor(n)[0]);
+            if(start!=null&&Math.abs(t0-start)<2*86400000) match=lab;
+          }
+        }
+        document.querySelectorAll("#nhnlRange button").forEach(b=>b.classList.toggle("on",b.dataset.w===match));
+        fitY();
+      }
+    });
+    gd.on("plotly_restyle",()=>{if(!fitting)fitY()});
+    gd.on("plotly_doubleclick",()=>{setWindow("3M");return false});
+  });
+
 })();
 })();
 </script>

@@ -29,7 +29,7 @@ SWING_SETTLE = 150       # bars skipped at the start of history so the slow EMA 
 # ticker -> (label, fallbacks)
 UNIVERSE = {
     "SPY": ("S&P 500 ETF", []), "QQQ": ("Nasdaq-100 ETF", []),
-    "^VIX": ("VIX", []), "^VIX3M": ("VIX3M", []),
+    "^VIX": ("VIX", []),
     "RSP": ("Equal-weight S&P", []), "IWM": ("Russell 2000", []),
     "XLY": ("Cons. Discretionary", []), "XLP": ("Cons. Staples", []),
     "^TNX": ("10Y Yield", []),
@@ -84,9 +84,25 @@ def ema(s, n): return s.ewm(span=n, adjust=False).mean()
 def sma(s, n): return s.rolling(n).mean()
 
 
-def fetch_ohlc_atr(tk, n=14):
+def fetch_ohlc_atr(tk, n=14, close=None):
+    """14-day Wilder ATR as a percent of close. `close` can fill a missing last print."""
     df = yf.Ticker(tk).history(period=PERIOD, interval="1d", auto_adjust=True)
     df.index = pd.to_datetime(df.index).tz_localize(None).normalize()
+    df = df[~df.index.duplicated(keep="last")]
+    if df["Close"].isna().any() or df["High"].isna().any():
+        raw = yf.Ticker(tk).history(period=PERIOD, interval="1d", auto_adjust=False)
+        raw.index = pd.to_datetime(raw.index).tz_localize(None).normalize()
+        raw = raw[~raw.index.duplicated(keep="last")]
+        for col in ("Open", "High", "Low", "Close"):
+            if col in raw.columns:
+                df[col] = df[col].fillna(raw[col]) if col in df.columns else raw[col]
+        if "Adj Close" in raw.columns:
+            df["Close"] = df["Close"].fillna(raw["Adj Close"])
+    if close is not None:
+        c = close.copy()
+        c.index = pd.to_datetime(c.index).tz_localize(None).normalize() if getattr(c.index, "tz", None) else pd.to_datetime(c.index).normalize()
+        df["Close"] = df["Close"].fillna(c.reindex(df.index))
+    df = df.dropna(subset=["High", "Low", "Close"])
     pc = df["Close"].shift(1)
     tr = pd.concat([df["High"] - df["Low"], (df["High"] - pc).abs(), (df["Low"] - pc).abs()], axis=1).max(axis=1)
     atr = tr.ewm(alpha=1 / n, adjust=False).mean()  # Wilder
@@ -438,26 +454,35 @@ def main():
     last = -1
 
     # ---------------- volatility readings ----------------
-    atr_spy = atr_pctile_s = None
+    def chg_n(s, n):
+        """Percent change versus n trading days ago."""
+        if s is None or len(s) <= n:
+            return None
+        a, b = s.iloc[last], s.iloc[last - n]
+        if pd.isna(a) or pd.isna(b) or b == 0:
+            return None
+        return nz((a / b - 1) * 100)
+
+    atr_qqq = None
     try:
-        atr_spy, _ = fetch_ohlc_atr("SPY")
-        atr_spy = atr_spy.reindex(idx)
-        atr_pctile_s = atr_spy.rolling(252, min_periods=126).apply(
-            lambda w: (w[:-1] < w[-1]).mean() * 100, raw=True)
+        atr_qqq, _ = fetch_ohlc_atr("QQQ", close=qqq)
+        atr_qqq = atr_qqq.reindex(idx)
     except Exception as e:
-        gaps.append(f"SPY ATR% could not be computed ({e}).")
+        gaps.append(f"QQQ ATR% could not be computed ({e}).")
 
     vix_tile = None
     if "^VIX" in P:
+        vx = P["^VIX"]
         vix_tile = dict(
-            vix=nz(P["^VIX"].iloc[last]),
-            vix3m=nz(P["^VIX3M"].iloc[last]) if "^VIX3M" in P else None,
-            ratio=nz((P["^VIX"] / P["^VIX3M"]).iloc[last]) if "^VIX3M" in P else None,
-            sparkVix=ser(P["^VIX"].iloc[-SPARK_DAYS:], 2),
-            sparkTerm=ser((P["^VIX"] / P["^VIX3M"]).iloc[-SPARK_DAYS:], 3) if "^VIX3M" in P else None,
-            atrp=nz(atr_spy.iloc[last]) if atr_spy is not None else None,
-            atr_pctile=nz(atr_pctile_s.iloc[last]) if atr_pctile_s is not None else None,
-            sparkAtr=ser(atr_spy.iloc[-SPARK_DAYS:], 3) if atr_spy is not None else None,
+            vix=nz(vx.iloc[last]),
+            sparkVix=ser(vx.iloc[-SPARK_DAYS:], 2),
+            vix_ret_1d=chg_n(vx, 1),
+            vix_ret_1w=chg_n(vx, 5),
+            vix_ret_1m=chg_n(vx, 21),
+            atrp=nz(atr_qqq.iloc[last]) if atr_qqq is not None else None,
+            atr_chg_1w=chg_n(atr_qqq, 5) if atr_qqq is not None else None,
+            atr_chg_1m=chg_n(atr_qqq, 21) if atr_qqq is not None else None,
+            sparkAtr=ser(atr_qqq.iloc[-SPARK_DAYS:], 3) if atr_qqq is not None else None,
         )
 
     # ---------------- breadth proxy ----------------
