@@ -522,7 +522,7 @@ def main():
         x = P[tk]
         sec.append(dict(
             tk=tk, name=UNIVERSE[tk][0],
-            r1m=float(pct(x, x.shift(21)).iloc[last]), r3m=float(pct(x, x.shift(63)).iloc[last]),
+            r1w=float(pct(x, x.shift(5)).iloc[last]), r1m=float(pct(x, x.shift(21)).iloc[last]), r3m=float(pct(x, x.shift(63)).iloc[last]),
             vs50=float(pct(x, sma(x, 50)).iloc[last]), above50=bool(x.iloc[last] > sma(x, 50).iloc[last]),
             rs3m=float(pct(x, x.shift(63)).iloc[last] - pct(spy, spy.shift(63)).iloc[last]),
             spark=ser(x.iloc[-SPARK_DAYS:], 3),
