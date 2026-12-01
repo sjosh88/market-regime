@@ -179,18 +179,20 @@ $("asof").textContent=D.asof_pretty; $("gen").textContent="Last updated "+D.gene
   const col=map[w.state]; el.style.setProperty("--vc",col);
   const row=(n,c,title,detail)=>`<div class="cond"><div class="badge ${c.ok?"pass":"fail"}">${c.ok?"PASS":"FAIL"}</div><div class="ct">${n}. ${title}</div><div class="cv">${detail}</div></div>`;
   const gap=c=>`<span class="${c.gap>0?"green":"red"}">${sg(c.gap,2,"%")}</span>`;
-  const vixRow=c=>!c?`<div class="cond"><div class="badge fail">N/A</div><div class="ct">4. VIX is NOT in an uptrend</div><div class="cv">VIX data unavailable, condition excluded</div></div>`:
-    row(4,c,`VIX is NOT in an uptrend (VIX ${c.fast} EMA &gt; ${c.mid} EMA &gt; ${c.slow} EMA = fail)`,`VIX ${nf(c.vix)} &middot; ${c.fast} EMA ${nf(c.e10)} &middot; ${c.mid} EMA ${nf(c.e20)} &middot; ${c.slow} EMA ${nf(c.e50)} &middot; ${c.e10>c.e20&&c.e20>c.e50?"stack is rising":"no rising stack"}`);
-  const dd=new Date(w.since+"T12:00:00").toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"});
   const n=w.nconds;
+  const vixN=w.c4?n:n+1;
+  const vixRow=c=>!c?`<div class="cond"><div class="badge fail">N/A</div><div class="ct">${vixN}. VIX is NOT in an uptrend</div><div class="cv">VIX data unavailable, condition excluded</div></div>`:
+    row(vixN,c,`VIX is NOT in an uptrend (VIX ${c.fast} EMA &gt; ${c.mid} EMA &gt; ${c.slow} EMA = fail)`,`VIX ${nf(c.vix)} &middot; ${c.fast} EMA ${nf(c.e10)} &middot; ${c.mid} EMA ${nf(c.e20)} &middot; ${c.slow} EMA ${nf(c.e50)} &middot; ${c.e10>c.e20&&c.e20>c.e50?"stack is rising":"no rising stack"}`);
+  const dd=new Date(w.since+"T12:00:00").toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"});
   el.innerHTML=`<h2>QQQ Swing Filter <span class="pts mute">${w.fast}/${w.mid}/${w.slow} EMA + VIX trend</span></h2>
    <div class="name">${w.state}</div><div class="risk">${w.npass} of ${n} passing</div>
    ${w.raw_state!==w.state?`<div class="note-box" style="margin:10px 0 0">Raw: ${w.raw_state}, confirming ${w.pending}/${w.confirm}</div>`:""}
    <div style="margin-top:10px">
-   ${row(1,w.c0,`QQQ closes above its ${w.mid}-day EMA`,`Close ${nf(w.c0.va)} vs ${w.mid} EMA ${nf(w.c0.vb)} &middot; gap ${gap(w.c0)}`)}
-   ${row(2,w.c1,`QQQ ${w.fast} EMA above ${w.mid} EMA`,`${nf(w.c1.va)} vs ${nf(w.c1.vb)} &middot; gap ${gap(w.c1)}`)}
-   ${row(3,w.c2,`QQQ ${w.mid} EMA above ${w.slow} EMA`,`${nf(w.c2.va)} vs ${nf(w.c2.vb)} &middot; gap ${gap(w.c2)}`)}
-   ${vixRow(w.c3)}</div>
+   ${row(1,w.c0,`QQQ closes above its ${w.fast}-day EMA`,`Close ${nf(w.c0.va)} vs ${w.fast} EMA ${nf(w.c0.vb)} &middot; gap ${gap(w.c0)}`)}
+   ${row(2,w.c1,`QQQ closes above its ${w.mid}-day EMA`,`Close ${nf(w.c1.va)} vs ${w.mid} EMA ${nf(w.c1.vb)} &middot; gap ${gap(w.c1)}`)}
+   ${row(3,w.c2,`QQQ ${w.fast} EMA above ${w.mid} EMA`,`${nf(w.c2.va)} vs ${nf(w.c2.vb)} &middot; gap ${gap(w.c2)}`)}
+   ${row(4,w.c3,`QQQ ${w.mid} EMA above ${w.slow} EMA`,`${nf(w.c3.va)} vs ${nf(w.c3.vb)} &middot; gap ${gap(w.c3)}`)}
+   ${vixRow(w.c4)}</div>
    <div class="meta-row" style="margin-top:6px">
      <div><div class="k">Days in confirmed state</div><div class="v">${w.days}</div></div>
      <div><div class="k">${w.prev?"Flipped to this state":"In this state since"}</div><div class="v">${dd}</div></div>
@@ -198,7 +200,7 @@ $("asof").textContent=D.asof_pretty; $("gen").textContent="Last updated "+D.gene
    </div>
    <div class="rules-box"><div class="rb-t">Rules</div>
      <div><b class="green">GREEN (SWING OK)</b> needs all ${n}:</div>
-     <ol><li>QQQ closes above its ${w.mid}-day EMA</li><li>QQQ ${w.fast} EMA above ${w.mid} EMA</li><li>QQQ ${w.mid} EMA above ${w.slow} EMA</li>${w.c3?`<li>VIX is NOT in an uptrend (VIX ${w.c3.fast} EMA &gt; ${w.c3.mid} EMA &gt; ${w.c3.slow} EMA = fail)</li>`:""}</ol>
+     <ol><li>QQQ closes above its ${w.fast}-day EMA</li><li>QQQ closes above its ${w.mid}-day EMA</li><li>QQQ ${w.fast} EMA above ${w.mid} EMA</li><li>QQQ ${w.mid} EMA above ${w.slow} EMA</li>${w.c4?`<li>VIX is NOT in an uptrend (VIX ${w.c4.fast} EMA &gt; ${w.c4.mid} EMA &gt; ${w.c4.slow} EMA = fail)</li>`:""}</ol>
      <div><b class="amber">AMBER (CAUTION)</b> = 1 to ${n-1} pass. <b class="red">RED (NO SWINGS)</b> = none pass.</div>
      <div>The light only changes after ${w.confirm} closes in a row on the new state.</div></div>
    <div class="sub" style="margin-top:8px">QQQ close ${nf(w.close)}. Days are trading days.</div>`;
@@ -265,7 +267,7 @@ $("asof").textContent=D.asof_pretty; $("gen").textContent="Last updated "+D.gene
 
 /* rules */
 (function(){
-  $("howto").innerHTML=`<p style="margin:0 0 8px"><b>QQQ Swing Filter rules:</b> GREEN (SWING OK) needs all 4: (1) QQQ closes above its 20-day EMA, (2) QQQ 10 EMA above 20 EMA, (3) QQQ 20 EMA above 50 EMA, (4) VIX is not in an uptrend, meaning it fails when VIX 10 EMA &gt; 20 EMA &gt; 50 EMA. AMBER (CAUTION) is 1 to 3 passing. RED (NO SWINGS) is none passing. The displayed light changes only after the raw state holds the new value for 3 closes in a row. Days in state and the flip date use the confirmed light.</p>
+  $("howto").innerHTML=`<p style="margin:0 0 8px"><b>QQQ Swing Filter rules:</b> GREEN (SWING OK) needs all 5: (1) QQQ closes above its 10-day EMA, (2) QQQ closes above its 20-day EMA, (3) QQQ 10 EMA above 20 EMA, (4) QQQ 20 EMA above 50 EMA, (5) VIX is not in an uptrend, meaning it fails when VIX 10 EMA &gt; 20 EMA &gt; 50 EMA. AMBER (CAUTION) is 1 to 4 passing. RED (NO SWINGS) is none passing. The displayed light changes only after the raw state holds the new value for 3 closes in a row. Days in state and the flip date use the confirmed light.</p>
   <p style="margin:0 0 8px"><b>INDEX NEW HIGHS/LOW REGIME:</b> The QQQ chart is shaded BULL or BEAR from net new 52-week highs across Nasdaq-listed common stocks (new 52-week highs minus new 52-week lows). The shade turns green on the 3rd consecutive day of positive net, and red on the 3rd consecutive day of negative net. Otherwise the background is unshaded (no carry-forward). This is separate from the swing filter.</p>
   <p style="margin:0 0 8px"><b>Volatility:</b> VIX level; VIX 1-day, 1-week (5 trading days) and 1-month (21 trading days) percent change; and QQQ ATR% (14-day Wilder) with its percent change over the same 1-week and 1-month windows.</p>
   <p style="margin:0 0 8px"><b>Breadth proxy:</b> RSP/SPY (equal-weight vs cap-weight) and IWM/SPY (small caps vs large), each shown versus its own 50 SMA.</p>

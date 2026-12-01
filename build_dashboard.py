@@ -571,18 +571,19 @@ def main():
                     confirm=NHNL_CONFIRM, lookback=NHNL_LOOKBACK, n_constituents=0)
 
     # ---- QQQ swing filter ----
+    # 1: close > 10 EMA, 2: close > 20 EMA, 3: 10 EMA > 20 EMA, 4: 20 EMA > 50 EMA, 5: VIX not in a rising stack
     ef, em, es = ema(qqq, SWING_FAST), ema(qqq, SWING_MID), ema(qqq, SWING_SLOW)
-    c0, c1, c2 = (qqq > em), (ef > em), (em > es)   # plain close vs 20 EMA (no buffer)
+    c0, c1, c2, c3 = (qqq > ef), (qqq > em), (ef > em), (em > es)
     has_vix = "^VIX" in P
     vx = P["^VIX"] if has_vix else None  # aligned to QQQ/SPY dates, last value carried forward (max 5 days)
     if has_vix:
         vf, vm, vs = ema(vx, SWING_VIX_FAST), ema(vx, SWING_VIX_MID), ema(vx, SWING_VIX_SLOW)
         vix_stack = (vf > vm) & (vm > vs)      # rising-volatility stack = FAIL
-        c3 = ~vix_stack
+        c4 = ~vix_stack
     else:
-        c3 = None
-    nconds = 4 if has_vix else 3
-    npass = c0.astype(int) + c1.astype(int) + c2.astype(int) + (c3.astype(int) if has_vix else 0)
+        c4 = None
+    nconds = 5 if has_vix else 4
+    npass = c0.astype(int) + c1.astype(int) + c2.astype(int) + c3.astype(int) + (c4.astype(int) if has_vix else 0)
     lab = lambda n: "SWING OK" if n == nconds else ("NO SWINGS" if n == 0 else "CAUTION")
     raw_state = npass.map(lab)
     conf = confirm_state(raw_state, CONFIRM_DAYS).iloc[SWING_SETTLE:]   # confirmed (displayed) state
@@ -602,18 +603,20 @@ def main():
     def cond(a, b, la, lb):
         va, vb = float(a.iloc[last]), float(b.iloc[last])
         return dict(a=la, b=lb, va=va, vb=vb, gap=(va / vb - 1) * 100, ok=bool(va > vb))
-    d0 = cond(qqq, em, "Close", SWING_MID)
     swing = dict(fast=SWING_FAST, mid=SWING_MID, slow=SWING_SLOW, close=float(qqq.iloc[last]),
-                 c0=d0, c1=cond(ef, em, SWING_FAST, SWING_MID), c2=cond(em, es, SWING_MID, SWING_SLOW),
-                 c3=(dict(vix=float(vx.iloc[last]), e10=float(vf.iloc[last]), e20=float(vm.iloc[last]), e50=float(vs.iloc[last]), ok=bool(c3.iloc[last]),
+                 c0=cond(qqq, ef, "Close", SWING_FAST),
+                 c1=cond(qqq, em, "Close", SWING_MID),
+                 c2=cond(ef, em, SWING_FAST, SWING_MID),
+                 c3=cond(em, es, SWING_MID, SWING_SLOW),
+                 c4=(dict(vix=float(vx.iloc[last]), e10=float(vf.iloc[last]), e20=float(vm.iloc[last]), e50=float(vs.iloc[last]), ok=bool(c4.iloc[last]),
                           fast=SWING_VIX_FAST, mid=SWING_VIX_MID, slow=SWING_VIX_SLOW, asof=meta["^VIX"]["last"]) if has_vix and not pd.isna(vx.iloc[last]) else None),
                  nconds=nconds, npass=int(npass.iloc[last]), state=conf.iloc[-1], raw_state=raw_state.iloc[-1], pending=pending, confirm=CONFIRM_DAYS,
                  days=runlen, since=flip_date.strftime("%Y-%m-%d"), prev=prev_state,
                  trading_days_note="Trading days in the current confirmed state, counting the as-of day.")
-    if swing["c3"] is None and has_vix:
-        swing["nconds"] = 3
+    if swing["c4"] is None and has_vix:
+        swing["nconds"] = 4
     if not has_vix:
-        gaps.append("VIX unavailable: QQQ swing filter uses 3 conditions only.")
+        gaps.append("VIX unavailable: QQQ swing filter uses 4 conditions only.")
     chart["ema10"] = ser(ef.iloc[sl], 2)
     chart["ema50"] = ser(es.iloc[sl], 2)
 
