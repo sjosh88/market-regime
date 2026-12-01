@@ -584,8 +584,12 @@ def main():
         c4 = None
     nconds = 5 if has_vix else 4
     npass = c0.astype(int) + c1.astype(int) + c2.astype(int) + c3.astype(int) + (c4.astype(int) if has_vix else 0)
-    lab = lambda n: "SWING OK" if n == nconds else ("NO SWINGS" if n == 0 else "CAUTION")
-    raw_state = npass.map(lab)
+    # GAS PEDAL = all conditions pass; BASE HITS = 1, 2 and 3 pass but not all; else DAY TRADES ONLY
+    all_pass = c0 & c1 & c2 & c3 & (c4 if has_vix else True)
+    base_hits = c0 & c1 & c2 & ~all_pass
+    raw_state = pd.Series("DAY TRADES ONLY", index=c0.index, dtype=object)
+    raw_state = raw_state.mask(base_hits, "BASE HITS")
+    raw_state = raw_state.mask(all_pass, "GAS PEDAL")
     conf = confirm_state(raw_state, CONFIRM_DAYS).iloc[SWING_SETTLE:]   # confirmed (displayed) state
     raw_state = raw_state.iloc[SWING_SETTLE:]
     runlen = 1
