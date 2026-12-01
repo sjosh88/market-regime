@@ -82,6 +82,13 @@ svg.spark{display:block;width:92px;height:30px}
 .tile .rets .n{font-size:16px;font-weight:700}
 .chart{width:100%;height:440px}
 .chart.nhnl{height:560px}
+.chart.nymo{height:340px}
+.nymo-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 16px;margin:0 0 10px}
+.nymo-head .val{font-size:34px;font-weight:800;line-height:1.1;letter-spacing:.3px}
+.nymo-head .tag{display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:700;letter-spacing:.8px;text-transform:uppercase}
+.nymo-head .tag.pos{background:#22c55e22;color:var(--green);border:1px solid #22c55e66}
+.nymo-head .tag.neg{background:#ef444422;color:var(--red);border:1px solid #ef444466}
+.nymo-head .meta{color:var(--mute);font-size:13px}
 .chart .fail{height:100%;display:flex;align-items:center;justify-content:center;text-align:center;color:var(--amber);border:1px dashed #f59e0b66;border-radius:8px;padding:20px}
 .legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:11px;color:var(--mute);margin:0}
 .legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
@@ -105,7 +112,7 @@ footer{margin-top:30px;color:var(--dim);font-size:11px;border-top:1px solid var(
   <header class="top">
     <div>
       <h1><span>&#9679;</span> Market Regime Dashboard</h1>
-      <div class="sub" id="subtitle">QQQ swing filter, Nasdaq net new highs/lows, volatility, breadth, macro and sector leadership.</div>
+      <div class="sub" id="subtitle">QQQ swing filter, Nasdaq net new highs/lows, the NYSE McClellan Oscillator, volatility, breadth, macro and sector leadership.</div>
     </div>
     <div class="asof">
       <div class="lbl">Data as of (last close)</div>
@@ -127,6 +134,17 @@ footer{margin-top:30px;color:var(--dim);font-size:11px;border-top:1px solid var(
     <div class="cdn">Charts load Plotly from a CDN and need an internet connection. All tables and sparklines work offline.</div>
   </div>
 
+  <div class="section">Breadth oscillator</div>
+  <div class="card"><h2>NYSE McClellan Oscillator (NYMO)</h2>
+    <div class="nymo-head" id="nymoHead"></div>
+    <div class="chart-tools">
+      <div class="legend" id="nymoLegend"></div>
+      <div class="range-btns" id="nymoRange"></div>
+    </div>
+    <div id="chartNYMO" class="chart nymo"></div>
+    <div class="nhnl-cap" id="nymoCap"></div>
+  </div>
+
   <div class="section">Volatility</div>
   <div class="card"><h2>Volatility</h2><div class="tiles" id="volTiles"></div></div>
 
@@ -145,7 +163,7 @@ footer{margin-top:30px;color:var(--dim);font-size:11px;border-top:1px solid var(
   <details open><summary id="gapsSum">Data gaps</summary><div id="gaps" style="margin-top:10px;color:var(--mute)"></div></details>
   <details><summary>Source series and last data date</summary><div class="tscroll" style="margin-top:10px"><table id="metaTbl"></table></div></details>
 
-  <footer>Data: Yahoo Finance via yfinance (split/dividend-adjusted closes), embedded in this file at build time. Regenerate with <span class="mono">python3 build_dashboard.py</span>. Rule-based context for discretionary decisions, not investment advice. Past readings do not predict future returns.</footer>
+  <footer>Data: Yahoo Finance via yfinance (split/dividend-adjusted closes) for prices, plus NYSE advances and declines from the McClellan Financial Publications daily oscillator file (WSJ/Barron's issue counts) for NYMO. Numbers are embedded in this file at build time. Regenerate with <span class="mono">python3 build_dashboard.py</span>. Rule-based context for discretionary decisions, not investment advice. Past readings do not predict future returns.</footer>
 </div>
 
 <script>
@@ -272,6 +290,7 @@ $("asof").textContent=D.asof_pretty; $("gen").textContent="Last updated "+D.gene
 (function(){
   $("howto").innerHTML=`<p style="margin:0 0 8px"><b>QQQ Swing Filter rules:</b> GAS PEDAL (green) when all 5 pass: (1) QQQ closes above its 10-day EMA, (2) QQQ closes above its 20-day EMA, (3) QQQ 10 EMA above 20 EMA, (4) QQQ 20 EMA above 50 EMA, (5) VIX is not in an uptrend, meaning it fails when VIX 10 EMA &gt; 20 EMA &gt; 50 EMA. BASE HITS (amber) when conditions 1, 2 and 3 pass but not all 5 (condition 4 and/or 5 fail). DAY TRADES ONLY (red) in every other case, including when only 1 and 2 pass or none pass. The displayed light changes only after the raw state holds the new value for 3 closes in a row. Days in state and the flip date use the confirmed light.</p>
   <p style="margin:0 0 8px"><b>INDEX NEW HIGHS/LOW REGIME:</b> The QQQ chart is shaded BULL or BEAR from net new 52-week highs across Nasdaq-listed common stocks (new 52-week highs minus new 52-week lows). The shade turns green on the 3rd consecutive day of positive net, and red on the 3rd consecutive day of negative net. Otherwise the background is unshaded (no carry-forward). This is separate from the swing filter.</p>
+  <p style="margin:0 0 8px"><b>NYSE McClellan Oscillator (NYMO):</b> the ratio-adjusted daily NYSE McClellan Oscillator. Each day, ratio-adjusted net advances (RANA) equal 1000 times (advances minus declines) divided by (advances plus declines). NYMO is the 19-day EMA of RANA minus the 39-day EMA of RANA. Each EMA is seeded with a simple average, matching the StockCharts ratio-adjusted definition. The series uses official NYSE advancing and declining issue counts from the McClellan Financial Publications daily file (WSJ/Barron's data). The line is green above zero and red below. No moving averages are plotted. The current reading is the last close in the file.</p>
   <p style="margin:0 0 8px"><b>Volatility:</b> VIX level; VIX 1-day, 1-week (5 trading days) and 1-month (21 trading days) percent change; and QQQ ATR% (14-day Wilder) with its percent change over the same 1-week and 1-month windows.</p>
   <p style="margin:0 0 8px"><b>Breadth proxy:</b> RSP/SPY (equal-weight vs cap-weight) and IWM/SPY (small caps vs large), each shown versus its own 50 SMA.</p>
   <p style="margin:0 0 8px"><b>Macro:</b> 10-year yield, the US dollar, gold, oil and bitcoin, with 1-day and 1-month change and (except the yield) distance versus the 50 SMA.</p>
@@ -416,6 +435,145 @@ $("asof").textContent=D.asof_pretty; $("gen").textContent="Last updated "+D.gene
     gd.on("plotly_doubleclick",()=>{setWindow("3M");return false});
   });
 
+})();
+
+/* NYMO */
+(function(){
+  const el=$("chartNYMO"), N=D.nymo||{};
+  if(!el) return;
+  const fail=msg=>{el.innerHTML='<div class="fail">'+msg+"</div>";};
+  if(N.ok===false){
+    $("nymoHead").innerHTML="";
+    $("nymoCap").textContent=N.source||"NYMO could not be computed.";
+    fail("NYMO could not be computed. "+(N.source||""));
+    return;
+  }
+  const x=N.dates||[], y=N.nymo||[];
+  const last=N.current, asof=N.asof, pos=last>0, zero=last===0;
+  const sign=zero?"unchanged":(pos?"positive":"negative");
+  const col=zero?C.mute:(pos?C.green:C.red);
+  const dd=new Date(asof+"T12:00:00").toLocaleDateString("en-US",{weekday:"long",month:"long",day:"numeric",year:"numeric"});
+  const netStr=(N.net>0?"+":"")+N.net;
+  $("nymoHead").innerHTML=`<div class="val" style="color:${col}">${sg(last,2)}</div>
+    <span class="tag ${pos?"pos":"neg"}">${sign}</span>
+    <div class="meta">As of ${dd}. ${N.adv} advances, ${N.dec} declines, net ${netStr}.</div>`;
+  $("nymoLegend").innerHTML=`<span><i style="background:${C.green}"></i>Above zero</span><span><i style="background:${C.red}"></i>Below zero</span>`;
+  const start=new Date(N.first+"T12:00:00").toLocaleDateString("en-US",{month:"long",day:"numeric",year:"numeric"});
+  $("nymoCap").innerHTML=`Ratio-adjusted NYMO, using official NYSE advances and declines from McClellan Financial Publications (WSJ/Barron's issue counts). The series starts ${start}, once both EMAs are seeded (${N.n_days} readings).`;
+  if(!window.Plotly){fail("Charts could not load (Plotly CDN unreachable). Connect to the internet and reload.");return}
+  const splitSigned=(xs,ys)=>{
+    const pos={x:[],y:[]}, neg={x:[],y:[]};
+    const ts=s=>Date.parse(String(s).slice(0,10)+"T00:00:00");
+    const isoAt=(a,b,frac)=>{
+      const xc=new Date(ts(a)+frac*(ts(b)-ts(a)));
+      return xc.getFullYear()+"-"+String(xc.getMonth()+1).padStart(2,"0")+"-"+String(xc.getDate()).padStart(2,"0")+" "+String(xc.getHours()).padStart(2,"0")+":"+String(xc.getMinutes()).padStart(2,"0");
+    };
+    for(let i=0;i<ys.length;i++){
+      const v=ys[i];
+      if(v==null||isNaN(v)) continue;
+      if(i>0 && ys[i-1]!=null && !isNaN(ys[i-1]) && (ys[i-1]>=0)!==(v>=0)){
+        const v0=ys[i-1], frac=v0/(v0-v), mid=isoAt(xs[i-1],xs[i],frac);
+        pos.x.push(mid); pos.y.push(0);
+        neg.x.push(mid); neg.y.push(0);
+        if(v<0){pos.x.push(mid); pos.y.push(null);}
+        else {neg.x.push(mid); neg.y.push(null);}
+      }
+      if(v>=0){pos.x.push(xs[i]); pos.y.push(v);}
+      else {neg.x.push(xs[i]); neg.y.push(v);}
+    }
+    return {pos,neg};
+  };
+  const parts=splitSigned(x,y);
+  const windows={"3M":63,"6M":126,"1Y":252,"All":null};
+  const lastX=x[x.length-1];
+  const asTime=v=>{
+    if(v==null||v==="")return null;
+    if(typeof v==="number")return v;
+    const t=Date.parse(String(v).slice(0,10)+"T00:00:00");
+    return isNaN(t)?null:t;
+  };
+  const padEnd=()=>{
+    const d=new Date(asTime(lastX));
+    d.setDate(d.getDate()+3);
+    const m=String(d.getMonth()+1).padStart(2,"0"), day=String(d.getDate()).padStart(2,"0");
+    return d.getFullYear()+"-"+m+"-"+day;
+  };
+  const rangeFor=n=>{
+    const start=n==null?x[0]:x[Math.max(0,x.length-n)];
+    return [start, padEnd()];
+  };
+  let fitting=false;
+  function fitY(){
+    const gd=$("chartNYMO");
+    if(!gd||!gd.layout||!gd.layout.xaxis)return;
+    const xr=gd.layout.xaxis.range||rangeFor(63);
+    const t0=asTime(xr[0]), t1=asTime(xr[1]);
+    if(t0==null||t1==null)return;
+    let mn=Infinity,mx=-Infinity;
+    (y||[]).forEach((v,i)=>{
+      const t=asTime(x[i]);
+      if(t==null||t<t0||t>t1||v==null||isNaN(v))return;
+      mn=Math.min(mn,v); mx=Math.max(mx,v);
+    });
+    if(!isFinite(mn)||!isFinite(mx))return;
+    if(mn>0)mn=0; if(mx<0)mx=0;
+    if(mn===mx){mn-=10;mx+=10}
+    const pad=(mx-mn)*0.10||5;
+    fitting=true;
+    return Plotly.relayout(gd,{"yaxis.autorange":false,"yaxis.range":[mn-pad,mx+pad]}).then(()=>{fitting=false},()=>{fitting=false});
+  }
+  function setWindow(label){
+    const xr=rangeFor(windows[label]);
+    document.querySelectorAll("#nymoRange button").forEach(b=>b.classList.toggle("on",b.dataset.w===label));
+    fitting=true;
+    return Plotly.relayout("chartNYMO",{"xaxis.range":xr,"xaxis.autorange":false}).then(()=>{fitting=false;return fitY()});
+  }
+  $("nymoRange").innerHTML=["3M","6M","1Y","All"].map(w=>`<button type="button" data-w="${w}"${w==="3M"?' class="on"':""}>${w}</button>`).join("");
+  $("nymoRange").addEventListener("click",e=>{
+    const b=e.target.closest("button[data-w]");
+    if(b) setWindow(b.dataset.w);
+  });
+  const base={paper_bgcolor:"rgba(0,0,0,0)",plot_bgcolor:"rgba(0,0,0,0)",font:{color:"#8696aa",size:11,family:"system-ui,sans-serif"},
+    margin:{l:48,r:24,t:8,b:30},hovermode:"x unified",
+    xaxis:{gridcolor:"#16212f",linecolor:"#1e2a3a",rangeslider:{visible:false},range:rangeFor(63),autorange:false},
+    yaxis:{gridcolor:"#16212f",linecolor:"#1e2a3a",zeroline:true,zerolinecolor:"#5b6b80",zerolinewidth:1,autorange:false},
+    showlegend:false,dragmode:"zoom"};
+  const cfg={displayModeBar:true,displaylogo:false,responsive:true,scrollZoom:true,
+    modeBarButtonsToRemove:["lasso2d","select2d","autoScale2d","toImage","hoverClosestCartesian","hoverCompareCartesian"]};
+  Plotly.newPlot("chartNYMO",[
+    {x:parts.pos.x,y:parts.pos.y,name:"NYMO",type:"scatter",mode:"lines",connectgaps:false,
+      line:{color:C.green,width:2},fill:"tozeroy",fillcolor:"rgba(34,197,94,0.16)",
+      hovertemplate:"NYMO %{y:.2f}<extra></extra>"},
+    {x:parts.neg.x,y:parts.neg.y,name:"NYMO",type:"scatter",mode:"lines",connectgaps:false,
+      line:{color:C.red,width:2},fill:"tozeroy",fillcolor:"rgba(239,68,68,0.16)",
+      hovertemplate:"NYMO %{y:.2f}<extra></extra>"},
+    {x:[lastX],y:[last],name:"Today",type:"scatter",mode:"markers+text",
+      text:[sg(last,2)],textposition:"middle right",
+      textfont:{color:col,size:11,family:"system-ui,sans-serif"},
+      marker:{size:10,color:col,line:{width:2,color:"#0a0e14"}},
+      cliponaxis:false,showlegend:false,
+      hovertemplate:"Today %{x}<br>NYMO %{y:.2f}<extra></extra>"}
+  ],base,cfg).then(gd=>{
+    fitY();
+    gd.on("plotly_relayout",ev=>{
+      if(fitting)return;
+      const keys=Object.keys(ev||{});
+      if(keys.some(k=>k==="xaxis.range"||k==="xaxis.range[0]"||k==="xaxis.range[1]"||k==="xaxis.autorange")){
+        const xr=(gd.layout.xaxis&&gd.layout.xaxis.range)||[];
+        const t0=asTime(xr[0]);
+        let match=null;
+        if(t0!=null){
+          for(const [lab,n] of Object.entries(windows)){
+            const start=asTime(rangeFor(n)[0]);
+            if(start!=null&&Math.abs(t0-start)<2*86400000) match=lab;
+          }
+        }
+        document.querySelectorAll("#nymoRange button").forEach(b=>b.classList.toggle("on",b.dataset.w===match));
+        fitY();
+      }
+    });
+    gd.on("plotly_doubleclick",()=>{setWindow("3M");return false});
+  });
 })();
 })();
 </script>

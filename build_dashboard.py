@@ -2,12 +2,13 @@
 """Regenerate the market regime dashboard HTML with fresh data.
 
 Usage:  python3 build_dashboard.py
-Needs:  pip install yfinance pandas numpy
+Needs:  pip install yfinance pandas numpy xlrd
 Reads dashboard_template.html (same folder), writes index.html (or the path given as first argument).
-All numbers come from Yahoo Finance via yfinance. Nothing is invented: any series that
-cannot be fetched is listed under "Data gaps" on the dashboard.
+Price series come from Yahoo Finance via yfinance. NYMO uses NYSE advances and declines
+from the McClellan Financial Publications daily oscillator file (WSJ/Barron's issue counts).
+Nothing is invented: any series that cannot be fetched is listed under "Data gaps" on the dashboard.
 """
-import json, os, re, sys, time, datetime as dt, urllib.request
+import io, json, os, re, sys, time, datetime as dt, urllib.request
 from zoneinfo import ZoneInfo
 import numpy as np
 import pandas as pd
@@ -135,6 +136,11 @@ NHNL_CONFIRM = 3
 NHNL_CHUNK = 250
 NHNL_CACHE = os.path.join(HERE, "data", "nhnl_nasdaq.csv")
 NASDAQ_LISTED_URL = "https://www.nasdaqtrader.com/dynamic/SymDir/nasdaqlisted.txt"
+# NYSE McClellan Oscillator (ratio-adjusted NYMO): official NYSE advances/declines.
+NYMO_CACHE = os.path.join(HERE, "data", "nymo_ad.csv")
+NYMO_XLS_URL = "https://www.mcoscillator.com/data/osc_data/OSC-DATA.xls"
+NYMO_EMA_FAST, NYMO_EMA_SLOW = 19, 39
+NYMO_ALPHA_FAST, NYMO_ALPHA_SLOW = 0.10, 0.05
 UA = "Mozilla/5.0 (compatible; market-regime-dashboard/1.0; +https://sjosh88.github.io/market-regime/)"
 
 
@@ -404,6 +410,140 @@ def compute_nhnl(idx, gaps):
     )
 
 
+def http_get_bytes(url, timeout=30):
+    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/vnd.ms-excel,application/octet-stream,*/*"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read()
+
+
+def ema_sma_seed(values, n, alpha):
+    """StockCharts-style EMA: first value is the SMA of the first n observations, then recurse."""
+    x = np.asarray(values, dtype=float)
+    out = np.full(len(x), np.nan)
+    if len(x) < n or np.isnan(x[:n]).any():
+        return out
+    out[n - 1] = np.mean(x[:n])
+    for i in range(n, len(x)):
+        if np.isnan(x[i]) or np.isnan(out[i - 1]):
+            out[i] = np.nan
+        else:
+            out[i] = (x[i] - out[i - 1]) * alpha + out[i - 1]
+    return out
+
+
+def parse_mcclellan_xls(blob):
+    """Parse the public McClellan OSC-DATA.xls sheet of daily NYSE advances and declines."""
+    df = pd.read_excel(io.BytesIO(blob), sheet_name="A", header=None, engine="xlrd")
+    recs = []
+    for _, row in df.iterrows():
+        date = pd.to_datetime(row.iloc[0], errors="coerce")
+        adv = pd.to_numeric(row.iloc[1], errors="coerce")
+        dec = pd.to_numeric(row.iloc[2], errors="coerce")
+        if pd.isna(date) or pd.isna(adv) or pd.isna(dec):
+            continue
+        if adv < 0 or dec < 0 or (adv + dec) <= 0:
+            continue
+        recs.append(dict(date=pd.Timestamp(date).normalize(), adv=int(adv), dec=int(dec)))
+    if len(recs) < 40:
+        raise RuntimeError(f"McClellan oscillator file parsed only {len(recs)} days")
+    out = pd.DataFrame(recs).drop_duplicates("date").sort_values("date").reset_index(drop=True)
+    return out
+
+
+def load_nymo_cache():
+    if not os.path.exists(NYMO_CACHE):
+        return None
+    try:
+        df = pd.read_csv(NYMO_CACHE, parse_dates=["date"])
+        df["date"] = pd.to_datetime(df["date"]).dt.tz_localize(None).dt.normalize()
+        df = df.dropna(subset=["date", "adv", "dec"]).drop_duplicates("date").sort_values("date")
+        return df if len(df) >= 40 else None
+    except Exception:
+        return None
+
+
+def save_nymo_cache(df):
+    os.makedirs(os.path.dirname(NYMO_CACHE), exist_ok=True)
+    out = df[["date", "adv", "dec"]].copy()
+    out["date"] = pd.to_datetime(out["date"]).dt.strftime("%Y-%m-%d")
+    out.to_csv(NYMO_CACHE, index=False)
+    print(f"NYMO cache wrote {len(out)} days to {NYMO_CACHE}")
+
+
+def nymo_from_ad(ad):
+    """Ratio-adjusted NYMO = EMA19(RANA) - EMA39(RANA), RANA = 1000 * (adv-dec)/(adv+dec)."""
+    d = ad.copy().sort_values("date")
+    tot = d["adv"] + d["dec"]
+    d["rana"] = 1000.0 * (d["adv"] - d["dec"]) / tot
+    d["ema19"] = ema_sma_seed(d["rana"].values, NYMO_EMA_FAST, NYMO_ALPHA_FAST)
+    d["ema39"] = ema_sma_seed(d["rana"].values, NYMO_EMA_SLOW, NYMO_ALPHA_SLOW)
+    d["nymo"] = d["ema19"] - d["ema39"]
+    return d
+
+
+def compute_nymo(idx, gaps):
+    """Build the ratio-adjusted NYSE McClellan Oscillator, with a cached fallback."""
+    source = ("Ratio-adjusted NYSE McClellan Oscillator (NYMO): "
+              "RANA = 1000 x (advances - declines) / (advances + declines); "
+              "NYMO = 19-day EMA of RANA minus 39-day EMA of RANA, with each EMA seeded by a simple average. "
+              "NYSE advances and declines from McClellan Financial Publications daily oscillator file "
+              "(WSJ/Barron's issue counts).")
+    cache = load_nymo_cache()
+    fetched = None
+    try:
+        blob = http_get_bytes(NYMO_XLS_URL, timeout=40)
+        fetched = parse_mcclellan_xls(blob)
+        print(f"NYMO: fetched {len(fetched)} days through {fetched['date'].max().date()}")
+    except Exception as e:
+        print(f"NYMO: download/parse failed: {e}")
+        gaps.append(f"McClellan NYSE advances/declines file could not be fetched ({e}).")
+    if fetched is not None:
+        if cache is not None:
+            # Keep any older cached days the free file no longer carries.
+            older = cache[cache["date"] < fetched["date"].min()]
+            if len(older):
+                fetched = pd.concat([older[["date", "adv", "dec"]], fetched], ignore_index=True)
+                fetched = fetched.drop_duplicates("date").sort_values("date")
+        save_nymo_cache(fetched)
+        ad = fetched
+    elif cache is not None:
+        gaps.append("Using cached NYSE advances/declines history for NYMO (may be stale).")
+        ad = cache
+        print(f"NYMO: using cache through {ad['date'].max().date()} ({len(ad)} days)")
+    else:
+        gaps.append("NYMO could not be computed (no advances/declines file and no cache).")
+        return dict(ok=False, source=source)
+    series = nymo_from_ad(ad)
+    asof = pd.Timestamp(idx[-1]).normalize()
+    series = series[series["date"] <= asof]
+    valid = series.dropna(subset=["nymo"])
+    if valid.empty:
+        gaps.append("NYMO does not yet have enough days to seed the 19-day and 39-day EMAs.")
+        return dict(ok=False, source=source)
+    last = valid.iloc[-1]
+    last_date = pd.Timestamp(last["date"]).normalize()
+    if last_date < asof:
+        gaps.append(f"NYMO last date is {last_date.date()}, earlier than the dashboard as-of date {asof.date()}.")
+    # Chart only the seeded window; earlier days exist only to warm the EMAs.
+    series = valid
+    print(f"NYMO: {float(last['nymo']):+.2f} on {last_date.date()}  "
+          f"adv={int(last['adv'])} dec={int(last['dec'])} rana={float(last['rana']):+.2f}  "
+          f"history {valid['date'].min().date()} to {last_date.date()} ({len(valid)} days)")
+    return dict(
+        ok=True, source=source,
+        dates=[d.strftime("%Y-%m-%d") for d in series["date"]],
+        rana=[None if pd.isna(v) else round(float(v), 2) for v in series["rana"]],
+        nymo=[None if pd.isna(v) else round(float(v), 2) for v in series["nymo"]],
+        current=round(float(last["nymo"]), 2),
+        asof=last_date.strftime("%Y-%m-%d"),
+        adv=int(last["adv"]), dec=int(last["dec"]),
+        net=int(last["adv"] - last["dec"]),
+        rana_last=round(float(last["rana"]), 2),
+        first=valid["date"].min().strftime("%Y-%m-%d"),
+        n_days=int(len(valid)),
+    )
+
+
 def confirm_state(raw, n):
     """Displayed state changes only after `raw` shows the new value n closes in a row."""
     out, cur, cand, cnt = [], raw.iloc[0], None, 0
@@ -624,11 +764,13 @@ def main():
     chart["ema10"] = ser(ef.iloc[sl], 2)
     chart["ema50"] = ser(es.iloc[sl], 2)
 
+    nymo = compute_nymo(idx, gaps)
+
     data = dict(
         generated=dt.datetime.now(ZoneInfo("America/Chicago")).strftime("%a %b %d, %Y %I:%M %p %Z").replace(" 0", " "),
         asof=asof.strftime("%Y-%m-%d"),
         asof_pretty=asof.strftime("%A, %B %d, %Y").replace(" 0", " "),
-        swing=swing, tiles=tiles, vol=vix_tile, breadth=breadth, sectors=sec, chart=chart, nhnl=nhnl,
+        swing=swing, tiles=tiles, vol=vix_tile, breadth=breadth, sectors=sec, chart=chart, nhnl=nhnl, nymo=nymo,
         gaps=gaps, meta={k: v for k, v in meta.items()},
     )
     def jsonable(o):

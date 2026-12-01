@@ -37,7 +37,7 @@ jobs:
           done
           if [ "$ok" != 1 ]; then
             echo "Build failed after retries; leaving the checked-out files in place"
-            git checkout -- index.html data/nhnl_nasdaq.csv || true
+            git checkout -- index.html data/nhnl_nasdaq.csv data/nymo_ad.csv || true
             exit 0
           fi
       - name: Commit if changed and current
@@ -50,10 +50,10 @@ jobs:
             echo "Stale data (asof=$ASOF, expected $EXPECT); not committing. The later scheduled run will retry."
             exit 0
           fi
-          if [ -n "$(git status --porcelain -- index.html data/nhnl_nasdaq.csv)" ]; then
+          if [ -n "$(git status --porcelain -- index.html data/nhnl_nasdaq.csv data/nymo_ad.csv)" ]; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add index.html data/nhnl_nasdaq.csv
+            git add index.html data/nhnl_nasdaq.csv data/nymo_ad.csv
             git commit -m "Refresh dashboard $(date -u +%Y-%m-%d)"
             git pull --rebase origin main
             git push
