@@ -136,6 +136,15 @@ NHNL_CONFIRM = 3
 NHNL_CHUNK = 250
 NHNL_CACHE = os.path.join(HERE, "data", "nhnl_nasdaq.csv")
 NASDAQ_LISTED_URL = "https://www.nasdaqtrader.com/dynamic/SymDir/nasdaqlisted.txt"
+OTHER_LISTED_URL = "https://www.nasdaqtrader.com/dynamic/SymDir/otherlisted.txt"
+# MMFD / MMTW / MMFI: % of US listed common stocks above their 5 / 20 / 50-day SMAs.
+# These TradingView / MarketMinds / Barchart tickers are broad-market, not S&P 500
+# (the S&P 500 versions are S5FD / S5TW / S5FI).
+MM_CACHE = os.path.join(HERE, "data", "mm_breadth.csv")
+MM_FAST, MM_MID, MM_SLOW = 5, 20, 50
+MM_MIN_HIST = 126   # ~6 months of trading days, per Barchart $BCMM rules
+MM_MIN_PRICE = 2.0
+MM_CHUNK = 250
 # NYSE McClellan Oscillator (ratio-adjusted NYMO): official NYSE advances/declines.
 NYMO_CACHE = os.path.join(HERE, "data", "nymo_ad.csv")
 NYMO_XLS_URL = "https://www.mcoscillator.com/data/osc_data/OSC-DATA.xls"
@@ -481,6 +490,239 @@ def nymo_from_ad(ad):
     return d
 
 
+def yahoo_symbol(sym):
+    s = str(sym).strip().replace(".", "-")
+    return s if s and all(ch.isalnum() or ch == "-" for ch in s) else None
+
+
+def is_non_common_name(name):
+    name = name or ""
+    pat = re.compile(
+        r"warrant|\bunits?\b|preferr|\brights?\b|\bnotes?\b|senior note|"
+        r"convertible note|debenture|closed[- ]end fund|\betf\b|\betn\b|"
+        r"unit investment|nextshares|test share",
+        re.I,
+    )
+    return bool(pat.search(name))
+
+
+def fetch_nyse_common():
+    """NYSE, NYSE American and NYSE Arca common stocks from otherlisted.txt."""
+    text = http_get(OTHER_LISTED_URL)
+    recs = []
+    for ln in text.splitlines():
+        if not ln.strip() or ln.startswith("File Creation") or ln.startswith("ACT Symbol"):
+            continue
+        parts = ln.split("|")
+        if len(parts) < 7:
+            continue
+        recs.append(dict(Symbol=parts[0].strip(), Name=parts[1], Ex=parts[2],
+                         ETF=parts[4], Test=parts[6]))
+    df = pd.DataFrame(recs)
+    if df.empty:
+        raise RuntimeError("otherlisted.txt parsed empty")
+    keep = df["Ex"].isin(["N", "A", "P"])
+    excl = (df["ETF"] == "Y") | (df["Test"] == "Y") | df["Name"].map(is_non_common_name)
+    kept = [yahoo_symbol(s) for s in df.loc[keep & ~excl, "Symbol"]]
+    kept = list(dict.fromkeys(s for s in kept if s))
+    src = (f"nasdaqtrader.com otherlisted.txt ({len(kept)} NYSE, NYSE American and NYSE Arca common stocks; "
+           "ETFs, test issues, warrants, units, preferreds, rights, notes and CEFs excluded)")
+    return kept, src
+
+
+def fetch_us_common():
+    """Nasdaq + NYSE-family common stocks used for MMFD / MMTW / MMFI."""
+    nasdaq, nsrc = fetch_nasdaq_common()
+    nyse, ysrc = fetch_nyse_common()
+    tickers = list(dict.fromkeys(nasdaq + nyse))
+    src = (f"{nsrc} {ysrc} Combined {len(tickers)} unique common stocks. "
+           "A name is counted on a day if it has at least 126 trading days of history, "
+           "a close above $2, and a defined moving average.")
+    return tickers, src
+
+
+def download_closes(tickers, start, end=None, label="MM"):
+    """Batch-download daily closes. Returns (close_df, n_ok, elapsed_sec)."""
+    frames = []
+    t0 = time.time()
+    nchunk = max(1, (len(tickers) - 1) // MM_CHUNK + 1)
+    for i in range(0, len(tickers), MM_CHUNK):
+        ch = tickers[i:i + MM_CHUNK]
+        data = None
+        for attempt in range(2):
+            try:
+                data = yf.download(ch, start=start, end=end, interval="1d", auto_adjust=False,
+                                   group_by="column", threads=True, progress=False, timeout=90)
+                break
+            except Exception as e:
+                print(f"{label} chunk {i // MM_CHUNK + 1}/{nchunk} attempt {attempt + 1} failed: {e}")
+                time.sleep(2)
+        c = _take_ohlc(data, "Close")
+        if c is not None:
+            frames.append(c)
+        print(f"{label} chunk {i // MM_CHUNK + 1}/{nchunk} cols={0 if c is None else c.shape[1]} "
+              f"elapsed={time.time() - t0:.0f}s")
+        time.sleep(0.25)
+    if not frames:
+        return None, 0, time.time() - t0
+    px = pd.concat(frames, axis=1)
+    px = px.loc[:, ~px.columns.duplicated()]
+    n_ok = int((px.notna().sum() > 30).sum())
+    return px, n_ok, time.time() - t0
+
+
+def mm_from_closes(px, min_hist=MM_MIN_HIST, min_price=MM_MIN_PRICE):
+    """Daily % of names with close > 5/20/50-day SMA, among those with history and price > $2."""
+    hist = px.notna().rolling(min_hist, min_periods=min_hist).sum()
+    out = {}
+    n_ref = None
+    for key, window in (("mmfd", MM_FAST), ("mmtw", MM_MID), ("mmfi", MM_SLOW)):
+        sma = px.rolling(window, min_periods=window).mean()
+        ok = px.notna() & sma.notna() & (hist >= min_hist) & (px > min_price)
+        above = (px > sma) & ok
+        n = ok.sum(axis=1)
+        pct = pd.Series(np.where(n > 0, above.sum(axis=1) / n * 100, np.nan), index=px.index)
+        out[key] = pct
+        n_ref = n if n_ref is None else n
+    df = pd.DataFrame({"mmfd": out["mmfd"], "mmtw": out["mmtw"], "mmfi": out["mmfi"], "n": n_ref})
+    df = df.dropna(subset=["mmfd", "mmtw", "mmfi"])
+    df.index = pd.to_datetime(df.index).tz_localize(None).normalize()
+    df = df[~df.index.duplicated(keep="last")].sort_index()
+    return df
+
+
+def load_mm_cache():
+    if not os.path.exists(MM_CACHE):
+        return None
+    try:
+        df = pd.read_csv(MM_CACHE, parse_dates=["date"])
+        df["date"] = pd.to_datetime(df["date"]).dt.tz_localize(None).dt.normalize()
+        df = df.dropna(subset=["date", "mmfd", "mmtw", "mmfi"]).drop_duplicates("date").sort_values("date")
+        return df.set_index("date") if len(df) >= 20 else None
+    except Exception:
+        return None
+
+
+def save_mm_cache(df):
+    os.makedirs(os.path.dirname(MM_CACHE), exist_ok=True)
+    out = df.reset_index().rename(columns={df.index.name or "index": "date"})
+    if "date" not in out.columns:
+        out = df.copy()
+        out.index.name = "date"
+        out = out.reset_index()
+    out["date"] = pd.to_datetime(out["date"]).dt.strftime("%Y-%m-%d")
+    cols = [c for c in ("date", "mmfd", "mmtw", "mmfi", "n") if c in out.columns]
+    out[cols].to_csv(MM_CACHE, index=False, float_format="%.4f")
+    print(f"MM cache wrote {len(out)} days to {MM_CACHE}")
+
+
+def compute_mm_breadth(idx, gaps):
+    """Percent of US listed common stocks above their 5, 20 and 50-day SMAs (MMFD, MMTW, MMFI)."""
+    source = ("Percent of Nasdaq, NYSE and NYSE American common stocks above their 5-day (MMFD), "
+              "20-day (MMTW) and 50-day (MMFI) simple moving averages. Close must be strictly above "
+              "the SMA. Universe and $2 / 6-month history screens follow the Barchart Market Momentum "
+              "($BCMM) rules used by the MarketMinds / TradingView tickers. These are not the S&P 500 "
+              "series (S5FD, S5TW, S5FI). Prices from Yahoo Finance via yfinance (split-adjusted closes).")
+    cache = load_mm_cache()
+    asof = pd.Timestamp(idx[-1]).normalize()
+    last_cached = pd.Timestamp(cache.index.max()).normalize() if cache is not None and len(cache) else None
+    series = None
+    mode = "cache"
+    elapsed = 0.0
+    n_ok = int(cache["n"].iloc[-1]) if cache is not None and "n" in cache.columns and len(cache) else 0
+    list_src = ""
+    if cache is not None and last_cached >= asof:
+        series = cache[cache.index <= asof]
+        print(f"MM: using cache through {last_cached.date()} ({len(cache)} days, n={n_ok})")
+    else:
+        try:
+            tickers, list_src = fetch_us_common()
+        except Exception as e:
+            if cache is not None:
+                gaps.append(f"US symbol directories could not be fetched ({e}); using cached MMFD/MMTW/MMFI history.")
+                tickers, list_src = [], f"(symbol list failed; cache used)"
+            else:
+                gaps.append(f"US symbol directories could not be fetched ({e}). MMFD/MMTW/MMFI omitted.")
+                return dict(ok=False, source=source, error=str(e))
+        if not tickers and cache is not None:
+            series = cache[cache.index <= asof]
+            mode = "cache-fallback"
+        else:
+            incremental = cache is not None and last_cached is not None and (asof - last_cached).days <= 21
+            if incremental:
+                start = (asof - pd.Timedelta(days=400)).strftime("%Y-%m-%d")
+                mode = "incremental"
+            else:
+                start = (asof - pd.Timedelta(days=800)).strftime("%Y-%m-%d")
+                mode = "full"
+            print(f"MM: {mode} download of {len(tickers)} tickers from {start} ...")
+            try:
+                px, n_dl, elapsed = download_closes(tickers, start, end=(asof + pd.Timedelta(days=1)).strftime("%Y-%m-%d"))
+            except Exception as e:
+                print(f"MM: download raised {e}")
+                px, n_dl, elapsed = None, 0, 0.0
+                gaps.append(f"MMFD/MMTW/MMFI price download error ({e}).")
+            if px is None:
+                if cache is not None:
+                    gaps.append("MMFD/MMTW/MMFI price download failed; using cached history (may be stale).")
+                    series = cache[cache.index <= asof]
+                    mode = "cache-fallback"
+                else:
+                    gaps.append("MMFD/MMTW/MMFI could not be computed (price download failed).")
+                    return dict(ok=False, source=source + " " + list_src)
+            else:
+                px = px[px.index <= asof]
+                computed = mm_from_closes(px)
+                n_ok = int(computed["n"].iloc[-1]) if len(computed) else n_dl
+                if incremental and cache is not None:
+                    # Keep cached history before the computed window; overwrite the overlap and append new days.
+                    keep = cache[cache.index < computed.index.min()]
+                    series = pd.concat([keep, computed])
+                    series = series[~series.index.duplicated(keep="last")].sort_index()
+                else:
+                    if cache is not None and len(computed):
+                        keep = cache[cache.index < computed.index.min()]
+                        series = pd.concat([keep, computed])
+                        series = series[~series.index.duplicated(keep="last")].sort_index()
+                    else:
+                        series = computed
+                series = series[series.index <= asof]
+                save_mm_cache(series)
+        print(f"MM: {mode} done in {elapsed:.0f}s, last n={n_ok}")
+
+    if series is None or series.empty:
+        gaps.append("MMFD/MMTW/MMFI has no usable history.")
+        return dict(ok=False, source=source)
+    last = series.iloc[-1]
+    last_date = pd.Timestamp(series.index[-1]).normalize()
+    if last_date < asof:
+        gaps.append(f"MMFD/MMTW/MMFI last date is {last_date.date()}, earlier than the dashboard as-of date {asof.date()}.")
+    prev = series.iloc[-2] if len(series) > 1 else None
+    def reading(key):
+        val = float(last[key])
+        rec = dict(value=round(val, 2), prev=None, chg=None, chg_pct=None)
+        if prev is not None and pd.notna(prev[key]):
+            rec["prev"] = round(float(prev[key]), 2)
+            rec["chg"] = round(val - float(prev[key]), 2)
+            rec["chg_pct"] = round((val / float(prev[key]) - 1) * 100, 2) if prev[key] else None
+        return rec
+    print(f"MM: {last_date.date()}  MMFD {float(last['mmfd']):.2f}  MMTW {float(last['mmtw']):.2f}  "
+          f"MMFI {float(last['mmfi']):.2f}  n={int(last['n'])}  history {series.index.min().date()} to {last_date.date()} "
+          f"({len(series)} days)")
+    return dict(
+        ok=True, source=source + ((" " + list_src) if list_src else ""),
+        dates=[d.strftime("%Y-%m-%d") for d in series.index],
+        mmfd=[None if pd.isna(v) else round(float(v), 2) for v in series["mmfd"]],
+        mmtw=[None if pd.isna(v) else round(float(v), 2) for v in series["mmtw"]],
+        mmfi=[None if pd.isna(v) else round(float(v), 2) for v in series["mmfi"]],
+        current=dict(mmfd=reading("mmfd"), mmtw=reading("mmtw"), mmfi=reading("mmfi")),
+        asof=last_date.strftime("%Y-%m-%d"),
+        n=int(last["n"]),
+        first=series.index.min().strftime("%Y-%m-%d"),
+        n_days=int(len(series)),
+    )
+
+
 def compute_nymo(idx, gaps):
     """Build the ratio-adjusted NYSE McClellan Oscillator, with a cached fallback."""
     source = ("Ratio-adjusted NYSE McClellan Oscillator (NYMO): "
@@ -765,12 +1007,13 @@ def main():
     chart["ema50"] = ser(es.iloc[sl], 2)
 
     nymo = compute_nymo(idx, gaps)
+    mm = compute_mm_breadth(idx, gaps)
 
     data = dict(
         generated=dt.datetime.now(ZoneInfo("America/Chicago")).strftime("%a %b %d, %Y %I:%M %p %Z").replace(" 0", " "),
         asof=asof.strftime("%Y-%m-%d"),
         asof_pretty=asof.strftime("%A, %B %d, %Y").replace(" 0", " "),
-        swing=swing, tiles=tiles, vol=vix_tile, breadth=breadth, sectors=sec, chart=chart, nhnl=nhnl, nymo=nymo,
+        swing=swing, tiles=tiles, vol=vix_tile, breadth=breadth, sectors=sec, chart=chart, nhnl=nhnl, nymo=nymo, mm=mm,
         gaps=gaps, meta={k: v for k, v in meta.items()},
     )
     def jsonable(o):
