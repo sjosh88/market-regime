@@ -58,7 +58,10 @@ td{padding:8px;text-align:right;border-bottom:1px solid #16212f;font-family:var(
 td:first-child{font-family:var(--sans);font-weight:600}
 tr:last-child td{border-bottom:none}
 .tscroll{overflow-x:auto}
-@media(max-width:700px){#secTbl{font-size:12px}#secTbl th,#secTbl td{padding:8px 5px}#secTbl td:nth-child(2) .mute{display:none}}
+#secTbl td:nth-child(2){white-space:normal;vertical-align:middle}
+#secTbl .sec-tk{font-family:var(--mono);font-weight:700}
+#secTbl .sec-name{display:block;font-family:var(--sans);font-weight:400;font-size:11px;color:var(--mute);line-height:1.25;margin-top:1px;white-space:normal}
+@media(max-width:700px){#secTbl{font-size:12px}#secTbl th,#secTbl td{padding:8px 5px}#secTbl .sec-name{font-size:10px}}
 th.sort{cursor:pointer}th.sort:hover{color:var(--text)}
 th.sorted{color:var(--blue)}
 .chip{display:inline-block;padding:1px 8px;border-radius:999px;font-size:10px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;font-family:var(--sans);border:1px solid;white-space:nowrap}
@@ -114,7 +117,7 @@ footer{margin-top:30px;color:var(--dim);font-size:11px;border-top:1px solid var(
   <header class="top">
     <div>
       <h1><span>&#9679;</span> Market Regime Dashboard</h1>
-      <div class="sub" id="subtitle">QQQ swing filter, Nasdaq net new highs/lows, percent of stocks above moving averages, the NYSE McClellan Oscillator, volatility, breadth, macro and sector leadership.</div>
+      <div class="sub" id="subtitle">QQQ swing filter, Nasdaq net new highs/lows, percent of stocks above moving averages, the NYSE McClellan Oscillator, volatility, macro and sector leadership.</div>
     </div>
     <div class="asof">
       <div class="lbl">Data as of (last close)</div>
@@ -161,11 +164,8 @@ footer{margin-top:30px;color:var(--dim);font-size:11px;border-top:1px solid var(
   <div class="section">Volatility</div>
   <div class="card"><h2>Volatility</h2><div class="tiles" id="volTiles"></div></div>
 
-  <div class="section">Breadth &amp; macro</div>
-  <div class="grid g-2">
-    <div class="card"><h2>Breadth proxy</h2><div id="breadth"></div></div>
-    <div class="card"><h2>Macro</h2><div class="tiles" id="macro" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))"></div></div>
-  </div>
+  <div class="section">Macro</div>
+  <div class="card"><h2>Macro</h2><div class="tiles" id="macro" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))"></div></div>
 
   <div class="section">Sector leadership</div>
   <div class="card"><h2>11 SPDR sectors (click a column to sort). Rank = average of 1M and 3M return ranks</h2>
@@ -258,16 +258,6 @@ $("asof").textContent=D.asof_pretty; $("gen").textContent="Last updated "+D.gene
   el.innerHTML=h;
 })();
 
-/* breadth proxy */
-(function(){
-  const rows=D.breadth||[];
-  $("breadth").innerHTML=rows.map(c=>{
-    const sub=c.aux!=null?`${sg(c.aux,2,"%")} vs 50 SMA`:"&nbsp;";
-    return `<div class="irow"><div><div class="t">${c.label}</div><div class="d">${sub}</div></div>${spark(c.spark,C.blue)}
-      <div class="r"><div class="v">${c.value==null?"n/a":nf(c.value,4)}</div></div></div>`;
-  }).join("")||'<div class="mute">No data.</div>';
-})();
-
 /* macro tiles */
 (function(){
   $("macro").innerHTML=(D.tiles||[]).map(t=>{
@@ -290,7 +280,7 @@ $("asof").textContent=D.asof_pretty; $("gen").textContent="Last updated "+D.gene
     let h="<tr>"+cols.map(([k,l])=>k==="spark"?`<th>${l}</th>`:`<th class="sort ${k===key?"sorted":""}" data-k="${k}">${l}${k===key?(asc?" &#9650;":" &#9660;"):""}</th>`).join("")+"</tr>";
     d.forEach(s=>{
       const bw=v=>`<div style="height:3px;margin-top:3px;background:${v>=0?C.green:C.red};width:${Math.min(100,Math.abs(v)/maxAbs*100)}%;margin-left:auto;border-radius:2px;opacity:.7"></div>`;
-      h+=`<tr><td style="font-family:var(--mono);font-weight:700">${s.rank}</td><td>${s.tk} <span class="mute" style="font-weight:400;font-size:12px">${s.name}</span></td>
+      h+=`<tr><td style="font-family:var(--mono);font-weight:700">${s.rank}</td><td><span class="sec-tk">${s.tk}</span><span class="sec-name">${s.name||""}</span></td>
       <td>${cell(s.r1w)}${bw(s.r1w)}</td><td>${cell(s.r1m)}${bw(s.r1m)}</td><td>${cell(s.r3m)}${bw(s.r3m)}</td><td>${cell(s.rs3m)}</td>
       <td>${cell(s.vs50)} ${chip(s.above50?"Above":"Below",s.above50?"green":"red")}</td><td>${spark(s.spark,s.above50?C.green:C.red,110,26)}</td></tr>`});
     $("secTbl").innerHTML=h;
@@ -306,7 +296,6 @@ $("asof").textContent=D.asof_pretty; $("gen").textContent="Last updated "+D.gene
   <p style="margin:0 0 8px"><b>MMFD, MMTW and MMFI:</b> the percent of Nasdaq, NYSE and NYSE American common stocks whose close is above their 5-day, 20-day and 50-day simple moving averages. These are the MarketMinds / TradingView / Barchart tickers, which cover a broad US common-stock universe (price above $2 and at least 6 months of history), not the S&amp;P 500 versions (S5FD, S5TW, S5FI). Prices come from Yahoo Finance. The 50% line is a reference only.</p>
   <p style="margin:0 0 8px"><b>NYSE McClellan Oscillator (NYMO):</b> the ratio-adjusted daily NYSE McClellan Oscillator. Each day, ratio-adjusted net advances (RANA) equal 1000 times (advances minus declines) divided by (advances plus declines). NYMO is the 19-day EMA of RANA minus the 39-day EMA of RANA. Each EMA is seeded with a simple average, matching the StockCharts ratio-adjusted definition. The series uses official NYSE advancing and declining issue counts from the McClellan Financial Publications daily file (WSJ/Barron's data). The line is green above zero and red below. No moving averages are plotted. The current reading is the last close in the file.</p>
   <p style="margin:0 0 8px"><b>Volatility:</b> VIX level; VIX 1-day, 1-week (5 trading days) and 1-month (21 trading days) percent change; and QQQ ATR% (14-day Wilder) with its percent change over the same 1-week and 1-month windows.</p>
-  <p style="margin:0 0 8px"><b>Breadth proxy:</b> RSP/SPY (equal-weight vs cap-weight) and IWM/SPY (small caps vs large), each shown versus its own 50 SMA.</p>
   <p style="margin:0 0 8px"><b>Macro:</b> 10-year yield, the US dollar, gold, oil and bitcoin, with 1-day and 1-month change and (except the yield) distance versus the 50 SMA.</p>
   <p style="margin:0"><b>Sector leadership:</b> the 11 SPDR sector ETFs, ranked by the average of 1-month and 3-month return ranks. Ties break to the higher 3-month return. The table also shows the 1-week (5 trading days) return next to the 1-month return.</p>`;
 })();

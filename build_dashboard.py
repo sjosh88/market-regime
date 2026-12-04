@@ -32,14 +32,13 @@ SWING_SETTLE = 150       # bars skipped at the start of history so the slow EMA 
 UNIVERSE = {
     "SPY": ("S&P 500 ETF", []), "QQQ": ("Nasdaq-100 ETF", []),
     "^VIX": ("VIX", []),
-    "RSP": ("Equal-weight S&P", []), "IWM": ("Russell 2000", []),
-    "XLY": ("Cons. Discretionary", []), "XLP": ("Cons. Staples", []),
+    "XLY": ("Consumer Discretionary", []), "XLP": ("Consumer Staples", []),
     "^TNX": ("10Y Yield", []),
     "DX-Y.NYB": ("US Dollar Index", ["UUP"]),
     "GC=F": ("Gold", ["GLD"]), "CL=F": ("WTI Crude", ["USO"]), "BTC-USD": ("Bitcoin", []),
     "XLK": ("Technology", []), "XLF": ("Financials", []), "XLV": ("Health Care", []),
     "XLE": ("Energy", []), "XLI": ("Industrials", []), "XLB": ("Materials", []),
-    "XLU": ("Utilities", []), "XLRE": ("Real Estate", []), "XLC": ("Communication", []),
+    "XLU": ("Utilities", []), "XLRE": ("Real Estate", []), "XLC": ("Communication Services", []),
 }
 SECTORS = ["XLK", "XLF", "XLV", "XLY", "XLP", "XLE", "XLI", "XLB", "XLU", "XLRE", "XLC"]
 
@@ -868,20 +867,6 @@ def main():
             sparkAtr=ser(atr_qqq.iloc[-SPARK_DAYS:], 3) if atr_qqq is not None else None,
         )
 
-    # ---------------- breadth proxy ----------------
-    breadth = []
-
-    def ratio_reading(label, num, den):
-        r = num / den
-        aux = pct(r, sma(r, 50))
-        return dict(label=label, value=nz(r.iloc[last]), aux=nz(aux.iloc[last]),
-                    spark=ser(r.iloc[-SPARK_DAYS:], 4))
-
-    if "RSP" in P:
-        breadth.append(ratio_reading("RSP/SPY (equal-weight vs cap-weight)", P["RSP"], spy))
-    if "IWM" in P:
-        breadth.append(ratio_reading("IWM/SPY (small caps vs large)", P["IWM"], spy))
-
     # ---------------- macro tiles ----------------
     def tile(tk, label, fmt):
         if tk not in P.columns:
@@ -1020,7 +1005,7 @@ def main():
         generated=dt.datetime.now(ZoneInfo("America/Chicago")).strftime("%a %b %d, %Y %I:%M %p %Z").replace(" 0", " "),
         asof=asof.strftime("%Y-%m-%d"),
         asof_pretty=asof.strftime("%A, %B %d, %Y").replace(" 0", " "),
-        swing=swing, tiles=tiles, vol=vix_tile, breadth=breadth, sectors=sec, chart=chart, nhnl=nhnl, nymo=nymo, mm=mm,
+        swing=swing, tiles=tiles, vol=vix_tile, sectors=sec, chart=chart, nhnl=nhnl, nymo=nymo, mm=mm,
         gaps=gaps, meta={k: v for k, v in meta.items()},
     )
     def jsonable(o):
