@@ -23,7 +23,8 @@ SPARK_DAYS = 120
 STALE_DAYS = 5
 # QQQ swing filter lengths (EMAs). Change here if needed.
 SWING_FAST, SWING_MID, SWING_SLOW = 10, 20, 50
-SWING_VIX_FAST, SWING_VIX_MID, SWING_VIX_SLOW = 10, 20, 50  # VIX EMA lengths: VIX condition FAILS when VIX 10 EMA > 20 EMA > 50 EMA
+SWING_VIX_FAST, SWING_VIX_MID, SWING_VIX_SLOW = 10, 20, 50  # VIX EMAs shown on the card for reference only; they do not affect pass/fail
+VIX_CLOSE_MAX = 18  # condition 5 PASSES when the VIX daily close is strictly below this
 CONFIRM_DAYS = 3         # displayed swing state changes only after the raw state holds the new value this many closes in a row
 SWING_SETTLE = 150       # bars skipped at the start of history so the slow EMA is warmed up
 
@@ -953,15 +954,14 @@ def main():
                     confirm=NHNL_CONFIRM, lookback=NHNL_LOOKBACK, n_constituents=0)
 
     # ---- QQQ swing filter ----
-    # 1: close > 10 EMA, 2: close > 20 EMA, 3: 10 EMA > 20 EMA, 4: 20 EMA > 50 EMA, 5: VIX not in a rising stack
+    # 1: close > 10 EMA, 2: close > 20 EMA, 3: 10 EMA > 20 EMA, 4: 20 EMA > 50 EMA, 5: VIX close < 18
     ef, em, es = ema(qqq, SWING_FAST), ema(qqq, SWING_MID), ema(qqq, SWING_SLOW)
     c0, c1, c2, c3 = (qqq > ef), (qqq > em), (ef > em), (em > es)
     has_vix = "^VIX" in P
     vx = P["^VIX"] if has_vix else None  # aligned to QQQ/SPY dates, last value carried forward (max 5 days)
     if has_vix:
-        vf, vm, vs = ema(vx, SWING_VIX_FAST), ema(vx, SWING_VIX_MID), ema(vx, SWING_VIX_SLOW)
-        vix_stack = (vf > vm) & (vm > vs)      # rising-volatility stack = FAIL
-        c4 = ~vix_stack
+        vf, vm, vs = ema(vx, SWING_VIX_FAST), ema(vx, SWING_VIX_MID), ema(vx, SWING_VIX_SLOW)  # display only
+        c4 = vx < VIX_CLOSE_MAX  # passes on a close strictly under 18, regardless of EMA order
     else:
         c4 = None
     nconds = 5 if has_vix else 4
@@ -994,7 +994,9 @@ def main():
                  c1=cond(qqq, em, "Close", SWING_MID),
                  c2=cond(ef, em, SWING_FAST, SWING_MID),
                  c3=cond(em, es, SWING_MID, SWING_SLOW),
-                 c4=(dict(vix=float(vx.iloc[last]), e10=float(vf.iloc[last]), e20=float(vm.iloc[last]), e50=float(vs.iloc[last]), ok=bool(c4.iloc[last]),
+                 c4=(dict(vix=float(vx.iloc[last]), threshold=VIX_CLOSE_MAX,
+                          e10=float(vf.iloc[last]), e20=float(vm.iloc[last]), e50=float(vs.iloc[last]),
+                          ok=bool(c4.iloc[last]),
                           fast=SWING_VIX_FAST, mid=SWING_VIX_MID, slow=SWING_VIX_SLOW, asof=meta["^VIX"]["last"]) if has_vix and not pd.isna(vx.iloc[last]) else None),
                  nconds=nconds, npass=int(npass.iloc[last]), state=conf.iloc[-1], raw_state=raw_state.iloc[-1], pending=pending, confirm=CONFIRM_DAYS,
                  days=runlen, since=flip_date.strftime("%Y-%m-%d"), prev=prev_state,

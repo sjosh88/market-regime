@@ -214,10 +214,10 @@ $("asof").textContent=D.asof_pretty; $("gen").textContent="Last updated "+D.gene
   const gap=c=>`<span class="${c.gap>0?"green":"red"}">${sg(c.gap,2,"%")}</span>`;
   const n=w.nconds;
   const vixN=w.c4?n:n+1;
-  const vixRow=c=>!c?`<div class="cond"><div class="badge fail">N/A</div><div class="ct">${vixN}. VIX is NOT in an uptrend</div><div class="cv">VIX data unavailable, condition excluded</div></div>`:
-    row(vixN,c,`VIX is NOT in an uptrend (VIX ${c.fast} EMA &gt; ${c.mid} EMA &gt; ${c.slow} EMA = fail)`,`VIX ${nf(c.vix)} &middot; ${c.fast} EMA ${nf(c.e10)} &middot; ${c.mid} EMA ${nf(c.e20)} &middot; ${c.slow} EMA ${nf(c.e50)} &middot; ${c.e10>c.e20&&c.e20>c.e50?"stack is rising":"no rising stack"}`);
+  const vixRow=c=>!c?`<div class="cond"><div class="badge fail">N/A</div><div class="ct">${vixN}. VIX closes under 18</div><div class="cv">VIX data unavailable, condition excluded</div></div>`:
+    row(vixN,c,`VIX closes under ${c.threshold}`,`Close ${nf(c.vix)} vs ${c.threshold} &middot; ${c.vix<c.threshold?"under":"at or above"} ${c.threshold}${c.e10!=null?` &middot; ${c.fast} EMA ${nf(c.e10)} &middot; ${c.mid} EMA ${nf(c.e20)} (for reference)`:""}`);
   const dd=new Date(w.since+"T12:00:00").toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"});
-  el.innerHTML=`<h2>QQQ Swing Filter <span class="pts mute">${w.fast}/${w.mid}/${w.slow} EMA + VIX trend</span></h2>
+  el.innerHTML=`<h2>QQQ Swing Filter <span class="pts mute">${w.fast}/${w.mid}/${w.slow} EMA + VIX under 18</span></h2>
    <div class="name">${w.state}</div><div class="risk">${w.npass} of ${n} passing</div>
    ${w.raw_state!==w.state?`<div class="note-box" style="margin:10px 0 0">Raw: ${w.raw_state}, confirming ${w.pending}/${w.confirm}</div>`:""}
    <div style="margin-top:10px">
@@ -233,7 +233,7 @@ $("asof").textContent=D.asof_pretty; $("gen").textContent="Last updated "+D.gene
    </div>
    <div class="rules-box"><div class="rb-t">Rules</div>
      <div><b class="green">GAS PEDAL</b> = all ${n} conditions pass:</div>
-     <ol><li>QQQ closes above its ${w.fast}-day EMA</li><li>QQQ closes above its ${w.mid}-day EMA</li><li>QQQ ${w.fast} EMA above ${w.mid} EMA</li><li>QQQ ${w.mid} EMA above ${w.slow} EMA</li>${w.c4?`<li>VIX is NOT in an uptrend (VIX ${w.c4.fast} EMA &gt; ${w.c4.mid} EMA &gt; ${w.c4.slow} EMA = fail)</li>`:""}</ol>
+     <ol><li>QQQ closes above its ${w.fast}-day EMA</li><li>QQQ closes above its ${w.mid}-day EMA</li><li>QQQ ${w.fast} EMA above ${w.mid} EMA</li><li>QQQ ${w.mid} EMA above ${w.slow} EMA</li>${w.c4?`<li>VIX closes under ${w.c4.threshold}</li>`:""}</ol>
      <div><b class="amber">BASE HITS</b> = conditions 1, 2 and 3 pass, but not all ${n} (4 and/or 5 fail).</div>
      <div><b class="red">DAY TRADES ONLY</b> = anything else, including when only 1 and 2 pass or none pass.</div>
      <div>The light only changes after ${w.confirm} closes in a row on the new state.</div></div>
@@ -301,7 +301,7 @@ $("asof").textContent=D.asof_pretty; $("gen").textContent="Last updated "+D.gene
 
 /* rules */
 (function(){
-  $("howto").innerHTML=`<p style="margin:0 0 8px"><b>QQQ Swing Filter rules:</b> GAS PEDAL (green) when all 5 pass: (1) QQQ closes above its 10-day EMA, (2) QQQ closes above its 20-day EMA, (3) QQQ 10 EMA above 20 EMA, (4) QQQ 20 EMA above 50 EMA, (5) VIX is not in an uptrend, meaning it fails when VIX 10 EMA &gt; 20 EMA &gt; 50 EMA. BASE HITS (amber) when conditions 1, 2 and 3 pass but not all 5 (condition 4 and/or 5 fail). DAY TRADES ONLY (red) in every other case, including when only 1 and 2 pass or none pass. The displayed light changes only after the raw state holds the new value for 3 closes in a row. Days in state and the flip date use the confirmed light.</p>
+  $("howto").innerHTML=`<p style="margin:0 0 8px"><b>QQQ Swing Filter rules:</b> GAS PEDAL (green) when all 5 pass: (1) QQQ closes above its 10-day EMA, (2) QQQ closes above its 20-day EMA, (3) QQQ 10 EMA above 20 EMA, (4) QQQ 20 EMA above 50 EMA, (5) VIX closes under 18. BASE HITS (amber) when conditions 1, 2 and 3 pass but not all 5 (condition 4 and/or 5 fail). DAY TRADES ONLY (red) in every other case, including when only 1 and 2 pass or none pass. The displayed light changes only after the raw state holds the new value for 3 closes in a row. Days in state and the flip date use the confirmed light.</p>
   <p style="margin:0 0 8px"><b>INDEX NEW HIGHS/LOW REGIME:</b> The QQQ chart is shaded BULL or BEAR from net new 52-week highs across Nasdaq-listed common stocks (new 52-week highs minus new 52-week lows). The shade turns green on the 3rd consecutive day of positive net, and red on the 3rd consecutive day of negative net. Otherwise the background is unshaded (no carry-forward). This is separate from the swing filter.</p>
   <p style="margin:0 0 8px"><b>MMFD, MMTW and MMFI:</b> the percent of Nasdaq, NYSE and NYSE American common stocks whose close is above their 5-day, 20-day and 50-day simple moving averages. These are the MarketMinds / TradingView / Barchart tickers, which cover a broad US common-stock universe (price above $2 and at least 6 months of history), not the S&amp;P 500 versions (S5FD, S5TW, S5FI). Prices come from Yahoo Finance. The 50% line is a reference only.</p>
   <p style="margin:0 0 8px"><b>NYSE McClellan Oscillator (NYMO):</b> the ratio-adjusted daily NYSE McClellan Oscillator. Each day, ratio-adjusted net advances (RANA) equal 1000 times (advances minus declines) divided by (advances plus declines). NYMO is the 19-day EMA of RANA minus the 39-day EMA of RANA. Each EMA is seeded with a simple average, matching the StockCharts ratio-adjusted definition. The series uses official NYSE advancing and declining issue counts from the McClellan Financial Publications daily file (WSJ/Barron's data). The line is green above zero and red below. No moving averages are plotted. The current reading is the last close in the file.</p>
