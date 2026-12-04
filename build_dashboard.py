@@ -966,12 +966,12 @@ def main():
         c4 = None
     nconds = 5 if has_vix else 4
     npass = c0.astype(int) + c1.astype(int) + c2.astype(int) + c3.astype(int) + (c4.astype(int) if has_vix else 0)
-    # RUN IT = all conditions pass; BASE HITS = 1, 2 and 3 pass but not all; else DAY TRADES ONLY
+    # RUN IT = all conditions pass; DAY TRADES ONLY = none pass; BASE HITS = 1 to nconds-1 pass, any mix
     all_pass = c0 & c1 & c2 & c3 & (c4 if has_vix else True)
-    base_hits = c0 & c1 & c2 & ~all_pass
-    raw_state = pd.Series("DAY TRADES ONLY", index=c0.index, dtype=object)
-    raw_state = raw_state.mask(base_hits, "BASE HITS")
+    none_pass = (npass == 0)
+    raw_state = pd.Series("BASE HITS", index=c0.index, dtype=object)
     raw_state = raw_state.mask(all_pass, "RUN IT")
+    raw_state = raw_state.mask(none_pass, "DAY TRADES ONLY")
     conf = confirm_state(raw_state, CONFIRM_DAYS).iloc[SWING_SETTLE:]   # confirmed (displayed) state
     raw_state = raw_state.iloc[SWING_SETTLE:]
     runlen = 1
@@ -1005,6 +1005,11 @@ def main():
         swing["nconds"] = 4
     if not has_vix:
         gaps.append("VIX unavailable: QQQ swing filter uses 4 conditions only.")
+    settled_npass = npass.iloc[SWING_SETTLE:]
+    last6 = settled_npass.iloc[-126:] if len(settled_npass) >= 126 else settled_npass
+    zero6 = int((last6 == 0).sum())
+    print(f"SWING zero-pass: {zero6} of last {len(last6)} trading days had 0 of {nconds} passing "
+          f"({last6.index[0].date()} to {last6.index[-1].date()})")
     chart["ema10"] = ser(ef.iloc[sl], 2)
     chart["ema50"] = ser(es.iloc[sl], 2)
 
