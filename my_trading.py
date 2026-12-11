@@ -127,6 +127,7 @@ def parse_statement(xml_text):
             continue
         execs.append(dict(
             key=t.get("conid") or t.get("symbol"), symbol=t.get("symbol"), desc=t.get("description"),
+            under=t.get("underlyingSymbol") or t.get("symbol"),
             asset=t.get("assetCategory"), date=_d(t.get("tradeDate")), dt=t.get("dateTime") or t.get("tradeDate"),
             qty=_f(t.get("quantity")), price=_f(t.get("tradePrice")), mult=_f(t.get("multiplier")) or 1.0,
             oc=t.get("openCloseIndicator") or "", pnl=_f(t.get("fifoPnlRealized")) * (_f(t.get("fxRateToBase")) or 1.0),
@@ -154,7 +155,7 @@ def round_trips(execs):
     pos, cur, out = defaultdict(float), {}, []
 
     def new(x, side, open_date, partial=False):
-        return dict(symbol=x["symbol"], desc=x["desc"], asset=x["asset"], open_date=open_date, side=side,
+        return dict(symbol=x["symbol"], desc=x["desc"], under=x["under"], asset=x["asset"], open_date=open_date, side=side,
                     pnl=0.0, basis=0.0, in_qty=0.0, in_val=0.0, out_qty=0.0, out_val=0.0, partial=partial)
 
     for x in execs:
