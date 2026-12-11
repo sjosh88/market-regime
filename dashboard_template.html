@@ -88,6 +88,9 @@ svg.spark{display:block;width:92px;height:30px}
 .chart.nymo{height:340px}
 .chart.mm{height:340px}
 .chart.mytr{height:320px}
+.mt-h2r{display:inline-flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:flex-end}
+.jrnl-link{background:#0b121b;border:1px solid var(--line);color:var(--mute);border-radius:6px;padding:3px 10px;font-size:11px;font-weight:600;letter-spacing:.4px;text-transform:none;text-decoration:none;white-space:nowrap}
+.jrnl-link:hover{color:var(--text);border-color:#38bdf8;background:#12233a}
 .mt-grid{display:grid;grid-template-columns:minmax(260px,340px) minmax(0,1fr);gap:18px}
 @media(max-width:900px){.mt-grid{grid-template-columns:1fr}}
 .mt-status{font-size:30px;font-weight:800;line-height:1.1;letter-spacing:.3px}
@@ -136,7 +139,7 @@ footer{margin-top:30px;color:var(--dim);font-size:11px;border-top:1px solid var(
   <div class="card verdict" id="swing"></div>
 
   <div class="section">My trading</div>
-  <div class="card verdict" id="mytr"><h2>MY TRADING <span class="pts mute" id="mytrAsof"></span></h2>
+  <div class="card verdict" id="mytr"><h2>MY TRADING <span class="mt-h2r"><a class="jrnl-link" href="https://cursor.com/canvas/store-513f2e95-a047-4351-9fa7-4f02d0f7453c/786350f2-a8bd-437d-9294-f2769d07ad90" target="_blank" rel="noopener noreferrer">Trade Journal &#8599;</a><span class="pts mute" id="mytrAsof"></span></span></h2>
     <div class="mt-grid">
       <div id="mytrCaution"></div>
       <div>
