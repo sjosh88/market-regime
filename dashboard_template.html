@@ -87,6 +87,13 @@ svg.spark{display:block;width:92px;height:30px}
 .chart.nhnl{height:560px}
 .chart.nymo{height:340px}
 .chart.mm{height:340px}
+.chart.mytr{height:320px}
+.mt-grid{display:grid;grid-template-columns:minmax(260px,340px) minmax(0,1fr);gap:18px}
+@media(max-width:900px){.mt-grid{grid-template-columns:1fr}}
+.mt-status{font-size:30px;font-weight:800;line-height:1.1;letter-spacing:.3px}
+.mt-flag .badge{width:52px}
+.cond .badge.warn{background:#ef444422;color:var(--red);border:1px solid #ef444466}
+.mt-tiles{margin-top:12px}
 .mm-tiles{margin:0 0 12px}
 .nymo-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 16px;margin:0 0 10px}
 .nymo-head .val{font-size:34px;font-weight:800;line-height:1.1;letter-spacing:.3px}
@@ -117,7 +124,7 @@ footer{margin-top:30px;color:var(--dim);font-size:11px;border-top:1px solid var(
   <header class="top">
     <div>
       <h1><span>&#9679;</span> Market Regime Dashboard</h1>
-      <div class="sub" id="subtitle">QQQ swing filter, Nasdaq net new highs/lows, percent of stocks above moving averages, the NYSE McClellan Oscillator, volatility, macro and sector leadership.</div>
+      <div class="sub" id="subtitle">QQQ swing filter, Nasdaq net new highs/lows, my trading (percent only), percent of stocks above moving averages, the NYSE McClellan Oscillator, volatility, macro and sector leadership.</div>
     </div>
     <div class="asof">
       <div class="lbl">Data as of (last close)</div>
@@ -127,6 +134,22 @@ footer{margin-top:30px;color:var(--dim);font-size:11px;border-top:1px solid var(
   </header>
 
   <div class="card verdict" id="swing"></div>
+
+  <div class="section">My trading</div>
+  <div class="card verdict" id="mytr"><h2>MY TRADING <span class="pts mute" id="mytrAsof"></span></h2>
+    <div class="mt-grid">
+      <div id="mytrCaution"></div>
+      <div>
+        <div class="chart-tools">
+          <div class="legend" id="mytrLegend"></div>
+          <div class="range-btns" id="mytrRange"></div>
+        </div>
+        <div id="chartMyTr" class="chart mytr"></div>
+      </div>
+    </div>
+    <div class="tiles mt-tiles" id="mytrStats"></div>
+    <div class="nhnl-cap" id="mytrCap"></div>
+  </div>
 
   <div class="section">Charts</div>
   <div class="card"><h2>INDEX NEW HIGHS/LOW REGIME</h2>
@@ -292,6 +315,7 @@ $("asof").textContent=D.asof_pretty; $("gen").textContent="Last updated "+D.gene
 /* rules */
 (function(){
   $("howto").innerHTML=`<p style="margin:0 0 8px"><b>QQQ Swing Filter rules:</b> RUN IT (green) when all 5 pass: (1) QQQ closes above its 10-day EMA, (2) QQQ closes above its 20-day EMA, (3) QQQ 10 EMA above 20 EMA, (4) QQQ 20 EMA above 50 EMA, (5) VIX closes under 18. BASE HITS (amber) when 1 to 4 conditions pass, in any combination. DAY TRADES ONLY (red) only when all 5 fail. The displayed light changes only after the raw state holds the new value for 3 closes in a row. Days in state and the flip date use the confirmed light.</p>
+  <p style="margin:0 0 8px"><b>My trading:</b> read-only IBKR Flex report, refreshed each weekday morning after IBKR overnight processing and with the after-close runs. Percent values only: equity curve, losing streak of closed trades (flag at 5), equity lower low (3% swing rule), drawdown from peak (flag at -10%), win rate, average win and loss %, profit factor and expectancy per trade. CAUTION when any flag is on.</p>
   <p style="margin:0 0 8px"><b>INDEX NEW HIGHS/LOW REGIME:</b> The QQQ chart is shaded BULL or BEAR from net new 52-week highs across Nasdaq-listed common stocks (new 52-week highs minus new 52-week lows). The shade turns green on the 3rd consecutive day of positive net, and red on the 3rd consecutive day of negative net. Otherwise the background is unshaded (no carry-forward). This is separate from the swing filter.</p>
   <p style="margin:0 0 8px"><b>MMFD, MMTW and MMFI:</b> the percent of Nasdaq, NYSE and NYSE American common stocks whose close is above their 5-day, 20-day and 50-day simple moving averages. These are the MarketMinds / TradingView / Barchart tickers, which cover a broad US common-stock universe (price above $2 and at least 6 months of history), not the S&amp;P 500 versions (S5FD, S5TW, S5FI). Prices come from Yahoo Finance. The 50% line is a reference only.</p>
   <p style="margin:0 0 8px"><b>NYSE McClellan Oscillator (NYMO):</b> the ratio-adjusted daily NYSE McClellan Oscillator. Each day, ratio-adjusted net advances (RANA) equal 1000 times (advances minus declines) divided by (advances plus declines). NYMO is the 19-day EMA of RANA minus the 39-day EMA of RANA. Each EMA is seeded with a simple average, matching the StockCharts ratio-adjusted definition. The series uses official NYSE advancing and declining issue counts from the McClellan Financial Publications daily file (WSJ/Barron's data). The line is green above zero and red below. No moving averages are plotted. The current reading is the last close in the file.</p>
@@ -438,6 +462,68 @@ $("asof").textContent=D.asof_pretty; $("gen").textContent="Last updated "+D.gene
     gd.on("plotly_doubleclick",()=>{setWindow("3M");return false});
   });
 
+})();
+
+/* MY TRADING (percent only) */
+(function(){
+  const T=D.trading||{}, el=$("mytr");
+  if(!T.ok){el.style.setProperty("--vc",C.mute);$("mytrCaution").innerHTML='<div class="mute">IBKR data not available yet.</div>';$("chartMyTr").style.display="none";return}
+  const cz=T.caution, s=T.stats, bad=cz.status==="CAUTION";
+  el.style.setProperty("--vc",bad?C.red:C.green);
+  const fd=d=>new Date(d+"T12:00:00").toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"});
+  $("mytrAsof").textContent="through "+fd(T.asof);
+  const row=(flag,title,detail)=>`<div class="cond mt-flag"><div class="badge ${flag?"warn":"pass"}">${flag?"FLAG":"OK"}</div><div class="ct">${title}</div><div class="cv">${detail}</div></div>`;
+  const ll=cz.last_low&&cz.prior_low?`Latest swing low ${sg(cz.last_low.pct,2,"%")} (${fd(cz.last_low.date)}) vs prior ${sg(cz.prior_low.pct,2,"%")} (${fd(cz.prior_low.date)})`:"Not enough swing lows yet";
+  $("mytrCaution").innerHTML=`<div class="mt-status" style="color:${bad?C.red:C.green}">${cz.status}</div>
+    <div class="sub" style="margin:4px 0 8px">Cumulative ${sg(T.total_pct,2,"%")} since ${fd(T.start)}</div>
+    ${row(cz.flags.streak,`Losing streak: ${cz.losing_streak} closed trade${cz.losing_streak===1?"":"s"}`,`Flag at ${cz.streak_flag} or more losses in a row`)}
+    ${row(cz.flags.lower_low,`Equity lower low: ${cz.lower_low?"yes":"no"}`,ll)}
+    ${row(cz.flags.drawdown,`Drawdown from peak: ${sg(cz.drawdown_pct,2,"%")}`,`Flag at -${cz.dd_flag}% or worse &middot; max ${sg(cz.max_drawdown_pct,2,"%")}`)}`;
+  const tile=(lab,val,sub,c)=>`<div class="tile"><div class="tl"><span>${lab}</span></div><div class="tv ${c||""}">${val}</div><div class="tc">${sub||"&nbsp;"}</div></div>`;
+  const BA=T.by_asset||{};
+  const split=k=>Object.entries(BA).map(([n,b])=>`${n} ${k(b)}`).join(" &middot; ");
+  $("mytrStats").innerHTML=
+    tile("Closed trades",s.trades,`${s.wins} wins &middot; ${s.losses} losses`)+
+    tile("Win rate",nf(s.win_rate,1)+"%",split(b=>nf(b.win_rate,1)+"%"))+
+    tile("Avg win",sg(s.avg_win_pct,2,"%"),split(b=>sg(b.avg_win_pct,1,"%")),"green")+
+    tile("Avg loss",sg(s.avg_loss_pct,2,"%"),split(b=>sg(b.avg_loss_pct,1,"%")),"red")+
+    tile("Profit factor",nf(s.profit_factor,2),split(b=>nf(b.profit_factor,2)),s.profit_factor>=1?"green":"red")+
+    tile("Expectancy / trade",sg(s.expectancy_pct,2,"%"),"average % return per closed trade",cls(s.expectancy_pct));
+  const method=T.method==="twr"
+    ?"Equity curve: time-weighted daily return on account NAV, adjusted for deposits and withdrawals."
+    :"Equity curve: cumulative closed-trade P&amp;L as a % of starting equity on "+fd(T.start)+". It moves only when trades close. Daily NAV with deposits and withdrawals will replace it once the IBKR report includes Cash Transactions.";
+  $("mytrCap").innerHTML=`${method} Per-trade % = P&amp;L on cost basis, commissions included, grouped flat to flat per contract. A swing low counts once the curve rebounds 3% off it; a lower low is the latest swing low (or the current low, if still falling) under the prior one. CAUTION when any flag is on. Percent values only; no dollar amounts are published.${T.ibkr_twr_pct!=null?` IBKR reports a ${sg(T.ibkr_twr_pct,2,"%")} time-weighted return for ${fd(T.period.start)} to ${fd(T.period.end)}.`:""}`;
+  $("mytrLegend").innerHTML=`<span><i style="background:${C.blue}"></i>${T.method==="twr"?"Account return %":"Closed-trade return %"}</span>`;
+  if(!window.Plotly){$("chartMyTr").innerHTML='<div class="fail">Charts could not load (Plotly CDN unreachable).</div>';return}
+  const x=T.dates, y=T.pct, windows={"3M":63,"6M":126,"1Y":252,"All":null};
+  const rangeFor=n=>{const a=n==null||n>=x.length?x[0]:x[x.length-n];const e=new Date(x[x.length-1]+"T00:00:00");e.setDate(e.getDate()+3);return [a,e.toISOString().slice(0,10)]};
+  let fitting=false;
+  function fitY(){
+    const gd=$("chartMyTr"); const xr=gd.layout.xaxis.range; const t0=Date.parse(String(xr[0]).slice(0,10)), t1=Date.parse(String(xr[1]).slice(0,10));
+    let mn=0,mx=0; x.forEach((d,i)=>{const t=Date.parse(d);if(t>=t0&&t<=t1&&y[i]!=null){mn=Math.min(mn,y[i]);mx=Math.max(mx,y[i])}});
+    const pad=(mx-mn)*0.1||1; fitting=true;
+    return Plotly.relayout(gd,{"yaxis.range":[mn-pad,mx+pad],"yaxis.autorange":false}).then(()=>{fitting=false},()=>{fitting=false});
+  }
+  function setWindow(l){
+    document.querySelectorAll("#mytrRange button").forEach(b=>b.classList.toggle("on",b.dataset.w===l));
+    fitting=true; return Plotly.relayout("chartMyTr",{"xaxis.range":rangeFor(windows[l]),"xaxis.autorange":false}).then(()=>{fitting=false;return fitY()});
+  }
+  $("mytrRange").innerHTML=["3M","6M","1Y","All"].map(w=>`<button type="button" data-w="${w}"${w==="3M"?' class="on"':""}>${w}</button>`).join("");
+  $("mytrRange").addEventListener("click",e=>{const b=e.target.closest("button[data-w]");if(b)setWindow(b.dataset.w)});
+  const layout={paper_bgcolor:"rgba(0,0,0,0)",plot_bgcolor:"rgba(0,0,0,0)",font:{color:"#8696aa",size:11,family:"system-ui,sans-serif"},
+    margin:{l:52,r:20,t:8,b:30},hovermode:"x unified",showlegend:false,dragmode:"zoom",
+    xaxis:{gridcolor:"#16212f",linecolor:"#1e2a3a",range:rangeFor(63),autorange:false},
+    yaxis:{gridcolor:"#16212f",linecolor:"#1e2a3a",zeroline:false,ticksuffix:"%",autorange:false},
+    shapes:[{type:"line",xref:"paper",x0:0,x1:1,yref:"y",y0:0,y1:0,line:{color:"#5b6b80",width:1,dash:"dot"}}]};
+  const cfg={displayModeBar:true,displaylogo:false,responsive:true,scrollZoom:true,modeBarButtonsToRemove:["lasso2d","select2d","autoScale2d","toImage","hoverClosestCartesian","hoverCompareCartesian"]};
+  Plotly.newPlot("chartMyTr",[
+    {x,y,type:"scatter",mode:"lines",line:{color:C.blue,width:2},fill:"tozeroy",fillcolor:"rgba(56,189,248,0.08)",hovertemplate:"%{y:.2f}%<extra></extra>"},
+    {x:[x[x.length-1]],y:[y[y.length-1]],type:"scatter",mode:"markers",marker:{size:8,color:C.blue,line:{width:2,color:"#0a0e14"}},hoverinfo:"skip",cliponaxis:false}
+  ],layout,cfg).then(gd=>{
+    fitY();
+    gd.on("plotly_relayout",ev=>{if(fitting)return;if(Object.keys(ev||{}).some(k=>k.startsWith("xaxis.range")||k==="xaxis.autorange")){document.querySelectorAll("#mytrRange button").forEach(b=>b.classList.remove("on"));fitY()}});
+    gd.on("plotly_doubleclick",()=>{setWindow("3M");return false});
+  });
 })();
 
 /* MMFD / MMTW / MMFI */

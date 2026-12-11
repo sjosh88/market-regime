@@ -5,6 +5,8 @@ on:
     # close at 21:30 UTC (3:30 PM CST). Run twice; the later run is the reliable one.
     - cron: '30 21 * * 1-5'   # 21:30 UTC Mon-Fri = 3:30 PM CST / 4:30 PM CDT
     - cron: '0 23 * * 1-5'    # 23:00 UTC Mon-Fri = 5:00 PM CST / 6:00 PM CDT
+    # IBKR Flex activity data posts after overnight processing: morning run for MY TRADING.
+    - cron: '30 13 * * 1-5'   # 13:30 UTC Mon-Fri = 7:30 AM CST / 8:30 AM CDT
   workflow_dispatch:
 permissions:
   contents: write
@@ -22,6 +24,11 @@ jobs:
           python-version: '3.12'
           cache: pip
       - run: pip install -r requirements.txt
+      - name: Refresh MY TRADING from IBKR (percent only)
+        env:
+          IBKR_FLEX_TOKEN: ${{ secrets.IBKR_FLEX_TOKEN }}
+          IBKR_FLEX_QUERY_ID: ${{ secrets.IBKR_FLEX_QUERY_ID }}
+        run: python3 my_trading.py || echo "MY TRADING refresh failed; keeping cached data"
       - name: Build dashboard
         run: |
           set -o pipefail
@@ -50,10 +57,10 @@ jobs:
             echo "Stale data (asof=$ASOF, expected $EXPECT); not committing. The later scheduled run will retry."
             exit 0
           fi
-          if [ -n "$(git status --porcelain -- index.html data/nhnl_nasdaq.csv data/nymo_ad.csv data/mm_breadth.csv)" ]; then
+          if [ -n "$(git status --porcelain -- index.html data/nhnl_nasdaq.csv data/nymo_ad.csv data/mm_breadth.csv data/my_trading.json)" ]; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add index.html data/nhnl_nasdaq.csv data/nymo_ad.csv data/mm_breadth.csv
+            git add index.html data/nhnl_nasdaq.csv data/nymo_ad.csv data/mm_breadth.csv data/my_trading.json
             git commit -m "Refresh dashboard $(date -u +%Y-%m-%d)"
             git pull --rebase origin main
             git push

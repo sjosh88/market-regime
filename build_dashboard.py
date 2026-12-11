@@ -723,6 +723,28 @@ def compute_mm_breadth(idx, gaps):
     )
 
 
+MY_TRADING_FILE = os.path.join(HERE, "data", "my_trading.json")
+
+
+def load_my_trading(gaps):
+    """Percent-only IBKR summary written by my_trading.py. Missing or stale data never breaks the build."""
+    if not os.path.exists(MY_TRADING_FILE):
+        gaps.append("MY TRADING: no IBKR data yet (data/my_trading.json missing).")
+        return dict(ok=False)
+    try:
+        d = json.load(open(MY_TRADING_FILE))
+    except Exception as e:
+        gaps.append(f"MY TRADING: cached IBKR data unreadable ({e}).")
+        return dict(ok=False)
+    try:
+        age = (dt.date.today() - dt.date.fromisoformat(d.get("asof"))).days
+        if age > 5:
+            gaps.append(f"MY TRADING: IBKR data last updated through {d.get('asof')}.")
+    except Exception:
+        pass
+    return d
+
+
 def compute_nymo(idx, gaps):
     """Build the ratio-adjusted NYSE McClellan Oscillator, with a cached fallback."""
     source = ("Ratio-adjusted NYSE McClellan Oscillator (NYMO): "
@@ -1000,12 +1022,13 @@ def main():
 
     nymo = compute_nymo(idx, gaps)
     mm = compute_mm_breadth(idx, gaps)
+    trading = load_my_trading(gaps)
 
     data = dict(
         generated=dt.datetime.now(ZoneInfo("America/Chicago")).strftime("%a %b %d, %Y %I:%M %p %Z").replace(" 0", " "),
         asof=asof.strftime("%Y-%m-%d"),
         asof_pretty=asof.strftime("%A, %B %d, %Y").replace(" 0", " "),
-        swing=swing, tiles=tiles, vol=vix_tile, sectors=sec, chart=chart, nhnl=nhnl, nymo=nymo, mm=mm,
+        swing=swing, tiles=tiles, vol=vix_tile, sectors=sec, chart=chart, nhnl=nhnl, nymo=nymo, mm=mm, trading=trading,
         gaps=gaps, meta={k: v for k, v in meta.items()},
     )
     def jsonable(o):
