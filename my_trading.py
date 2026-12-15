@@ -233,7 +233,8 @@ def trade_stats(trades):
 
 
 def equity_curve(parsed):
-    """Cumulative % series. With daily cash flows: time-weighted NAV return. Without: closed-trade
+    """Cumulative % series. With daily cash flows: time-weighted NAV return (IBKR start-of-day
+    flow convention, from the day before funding). Without: closed-trade
     curve (cumulative realized P&L as % of NAV on the first trading day)."""
     nav, flows, trades = parsed["nav"], parsed["flows"], parsed["trades"]
     dates = sorted(d for d, v in nav.items())
@@ -242,16 +243,22 @@ def equity_curve(parsed):
     floor = max(nav.values()) * 0.05 if nav else 0
     funded = [d for d in dates if nav[d] >= floor]
     start = funded[0] if funded else None
-    dates = [d for d in dates if start and d >= start]
-    if parsed["meta"]["has_flows"]:
+    if parsed["meta"]["has_flows"] and start:
+        # IBKR convention: r = NAV_d / (NAV_prev + flow_d) - 1 (flow treated as start of day).
+        # Start the day before funding so the deposit day counts; the total then equals IBKR's own TWR.
+        fi = dates.index(start)
+        dates = dates[max(0, fi - 1):]
+        start = dates[0]
         idx, out = 1.0, []
         for i, d in enumerate(dates):
             if i:
                 prev = nav[dates[i - 1]]
-                r = (nav[d] - flows.get(d, 0.0)) / prev - 1 if prev > 0 else 0.0
+                den = prev + flows.get(d, 0.0)
+                r = nav[d] / den - 1 if den > 0 else 0.0
                 idx *= 1 + r
             out.append(round((idx - 1) * 100, 3))
         return dict(method="twr", dates=dates, pct=out, start=start)
+    dates = [d for d in dates if start and d >= start]
     base = nav.get(start) or 0
     real = defaultdict(float)
     for t in trades:
