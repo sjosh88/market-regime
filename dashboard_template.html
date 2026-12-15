@@ -240,10 +240,10 @@ $("asof").textContent=D.asof_pretty; $("gen").textContent="Last updated "+D.gene
   const gap=c=>`<span class="${c.gap>0?"green":"red"}">${sg(c.gap,2,"%")}</span>`;
   const n=w.nconds;
   const vixN=w.c4?n:n+1;
-  const vixRow=c=>!c?`<div class="cond"><div class="badge fail">N/A</div><div class="ct">${vixN}. VIX closes under 18</div><div class="cv">VIX data unavailable, condition excluded</div></div>`:
+  const vixRow=c=>!c?`<div class="cond"><div class="badge fail">N/A</div><div class="ct">${vixN}. VIX closes under 20</div><div class="cv">VIX data unavailable, condition excluded</div></div>`:
     row(vixN,c,`VIX closes under ${c.threshold}`,`Close ${nf(c.vix)} vs ${c.threshold} &middot; ${c.vix<c.threshold?"under":"at or above"} ${c.threshold}${c.e10!=null?` &middot; ${c.fast} EMA ${nf(c.e10)} &middot; ${c.mid} EMA ${nf(c.e20)} (for reference)`:""}`);
   const dd=new Date(w.since+"T12:00:00").toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"});
-  el.innerHTML=`<h2>QQQ Swing Filter <span class="pts mute">${w.fast}/${w.mid}/${w.slow} EMA + VIX under 18</span></h2>
+  el.innerHTML=`<h2>QQQ Swing Filter <span class="pts mute">${w.fast}/${w.mid}/${w.slow} EMA + VIX under 20</span></h2>
    <div class="name">${w.state}</div><div class="risk">${w.npass} of ${n} passing</div>
    ${w.raw_state!==w.state?`<div class="note-box" style="margin:10px 0 0">Raw: ${w.raw_state}, confirming ${w.pending}/${w.confirm}</div>`:""}
    <div style="margin-top:10px">
@@ -317,7 +317,7 @@ $("asof").textContent=D.asof_pretty; $("gen").textContent="Last updated "+D.gene
 
 /* rules */
 (function(){
-  $("howto").innerHTML=`<p style="margin:0 0 8px"><b>QQQ Swing Filter rules:</b> RUN IT (green) when all 5 pass: (1) QQQ closes above its 10-day EMA, (2) QQQ closes above its 20-day EMA, (3) QQQ 10 EMA above 20 EMA, (4) QQQ 20 EMA above 50 EMA, (5) VIX closes under 18. BASE HITS (amber) when 1 to 4 conditions pass, in any combination. DAY TRADES ONLY (red) only when all 5 fail. The displayed light changes only after the raw state holds the new value for 3 closes in a row. Days in state and the flip date use the confirmed light.</p>
+  $("howto").innerHTML=`<p style="margin:0 0 8px"><b>QQQ Swing Filter rules:</b> RUN IT (green) when all 5 pass: (1) QQQ closes above its 10-day EMA, (2) QQQ closes above its 20-day EMA, (3) QQQ 10 EMA above 20 EMA, (4) QQQ 20 EMA above 50 EMA, (5) VIX closes under 20. BASE HITS (amber) when 1 to 4 conditions pass, in any combination. DAY TRADES ONLY (red) only when all 5 fail. The displayed light changes only after the raw state holds the new value for 3 closes in a row. Days in state and the flip date use the confirmed light.</p>
   <p style="margin:0 0 8px"><b>My trading:</b> read-only IBKR Flex report, refreshed each weekday morning after IBKR overnight processing and with the after-close runs. Percent values only: equity curve, losing streak of closed trades (flag at 5), equity lower low (3% swing rule), drawdown from peak (flag at -10%), win rate, average win and loss %, profit factor and expectancy per trade. CAUTION when any flag is on.</p>
   <p style="margin:0 0 8px"><b>INDEX NEW HIGHS/LOW REGIME:</b> The QQQ chart is shaded BULL or BEAR from net new 52-week highs across Nasdaq-listed common stocks (new 52-week highs minus new 52-week lows). The shade turns green on the 3rd consecutive day of positive net, and red on the 3rd consecutive day of negative net. Otherwise the background is unshaded (no carry-forward). This is separate from the swing filter.</p>
   <p style="margin:0 0 8px"><b>MMFD, MMTW and MMFI:</b> the percent of Nasdaq, NYSE and NYSE American common stocks whose close is above their 5-day, 20-day and 50-day simple moving averages. These are the MarketMinds / TradingView / Barchart tickers, which cover a broad US common-stock universe (price above $2 and at least 6 months of history), not the S&amp;P 500 versions (S5FD, S5TW, S5FI). Prices come from Yahoo Finance. The 50% line is a reference only.</p>
@@ -423,10 +423,10 @@ $("asof").textContent=D.asof_pretty; $("gen").textContent="Last updated "+D.gene
   const todayLabel=lastQ==null?"":("$"+nf(lastQ,2));
   Plotly.newPlot("chartQQQ",[
     {x,y:c.qqq,name:"QQQ",type:"scatter",mode:"lines",line:{color:"#e6edf5",width:2.2},yaxis:"y"},
-    {x,y:c.ema10,name:"10 EMA",type:"scatter",mode:"lines",line:{color:"#a78bfa",width:1.3},yaxis:"y"},
-    {x,y:c.ema20,name:"20 EMA",type:"scatter",mode:"lines",line:{color:"#38bdf8",width:1.4},yaxis:"y"},
-    {x,y:c.ema50,name:"50 EMA",type:"scatter",mode:"lines",line:{color:"#34d399",width:1.2,dash:"dash"},visible:"legendonly",yaxis:"y"},
-    {x,y:c.sma50,name:"50 SMA",type:"scatter",mode:"lines",line:{color:"#f59e0b",width:1.3},yaxis:"y"},
+    {x,y:c.ema10,name:"10 EMA",type:"scatter",mode:"lines",line:{color:"#ffffff",width:1.8,dash:"dot"},yaxis:"y"},
+    {x,y:c.ema20,name:"20 EMA",type:"scatter",mode:"lines",line:{color:"#22c55e",width:1.6},yaxis:"y"},
+    {x,y:c.ema50,name:"50 EMA",type:"scatter",mode:"lines",line:{color:"#facc15",width:1.6,dash:"dash"},visible:"legendonly",yaxis:"y"},
+    {x,y:c.sma50,name:"50 SMA",type:"scatter",mode:"lines",line:{color:"#facc15",width:1.6},yaxis:"y"},
     {x,y:c.sma200,name:"200 SMA",type:"scatter",mode:"lines",line:{color:"#ef4444",width:1.5,dash:"dot"},yaxis:"y"},
     {x,y:net,name:"Net highs/lows",type:"bar",marker:{color:netCol},yaxis:"y2",hovertemplate:"Net %{y}<extra></extra>"},
     {x:[lastX],y:[lastQ],name:"Today",type:"scatter",mode:"markers+text",text:[todayLabel],textposition:"middle right",

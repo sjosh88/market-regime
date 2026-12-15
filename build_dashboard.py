@@ -24,7 +24,7 @@ STALE_DAYS = 5
 # QQQ swing filter lengths (EMAs). Change here if needed.
 SWING_FAST, SWING_MID, SWING_SLOW = 10, 20, 50
 SWING_VIX_FAST, SWING_VIX_MID, SWING_VIX_SLOW = 10, 20, 50  # VIX EMAs shown on the card for reference only; they do not affect pass/fail
-VIX_CLOSE_MAX = 18  # condition 5 PASSES when the VIX daily close is strictly below this
+VIX_CLOSE_MAX = 20  # condition 5 PASSES when the VIX daily close is strictly below this (raised from 18 on Dec 14, 2026)
 CONFIRM_DAYS = 3         # displayed swing state changes only after the raw state holds the new value this many closes in a row
 SWING_SETTLE = 150       # bars skipped at the start of history so the slow EMA is warmed up
 
@@ -961,14 +961,14 @@ def main():
                     confirm=NHNL_CONFIRM, lookback=NHNL_LOOKBACK, n_constituents=0)
 
     # ---- QQQ swing filter ----
-    # 1: close > 10 EMA, 2: close > 20 EMA, 3: 10 EMA > 20 EMA, 4: 20 EMA > 50 EMA, 5: VIX close < 18
+    # 1: close > 10 EMA, 2: close > 20 EMA, 3: 10 EMA > 20 EMA, 4: 20 EMA > 50 EMA, 5: VIX close < VIX_CLOSE_MAX (20)
     ef, em, es = ema(qqq, SWING_FAST), ema(qqq, SWING_MID), ema(qqq, SWING_SLOW)
     c0, c1, c2, c3 = (qqq > ef), (qqq > em), (ef > em), (em > es)
     has_vix = "^VIX" in P
     vx = P["^VIX"] if has_vix else None  # aligned to QQQ/SPY dates, last value carried forward (max 5 days)
     if has_vix:
         vf, vm, vs = ema(vx, SWING_VIX_FAST), ema(vx, SWING_VIX_MID), ema(vx, SWING_VIX_SLOW)  # display only
-        c4 = vx < VIX_CLOSE_MAX  # passes on a close strictly under 18, regardless of EMA order
+        c4 = vx < VIX_CLOSE_MAX  # passes on a close strictly under VIX_CLOSE_MAX, regardless of EMA order
     else:
         c4 = None
     nconds = 5 if has_vix else 4
