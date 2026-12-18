@@ -235,6 +235,7 @@ $("asof").textContent=D.asof_pretty; $("gen").textContent="Last updated "+D.gene
 (function(){
   const w=D.swing, el=$("swing");
   const map={"RUN IT":C.green,"BASE HITS":C.amber,"DAY TRADES ONLY":C.red};
+  const lab=s=>s==="RUN IT"?"Clear":s==="DAY TRADES ONLY"?"Defense":s;  // display labels (Dec 17, 2026): RUN IT -> Clear, DAY TRADES ONLY -> Defense; data keys unchanged
   const col=map[w.state]; el.style.setProperty("--vc",col);
   const row=(n,c,title,detail)=>`<div class="cond"><div class="badge ${c.ok?"pass":"fail"}">${c.ok?"PASS":"FAIL"}</div><div class="ct">${n}. ${title}</div><div class="cv">${detail}</div></div>`;
   const gap=c=>`<span class="${c.gap>0?"green":"red"}">${sg(c.gap,2,"%")}</span>`;
@@ -244,8 +245,8 @@ $("asof").textContent=D.asof_pretty; $("gen").textContent="Last updated "+D.gene
     row(vixN,c,`VIX closes under ${c.threshold}`,`Close ${nf(c.vix)} vs ${c.threshold} &middot; ${c.vix<c.threshold?"under":"at or above"} ${c.threshold}${c.e10!=null?` &middot; ${c.fast} EMA ${nf(c.e10)} &middot; ${c.mid} EMA ${nf(c.e20)} (for reference)`:""}`);
   const dd=new Date(w.since+"T12:00:00").toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"});
   el.innerHTML=`<h2>QQQ Swing Filter <span class="pts mute">${w.fast}/${w.mid}/${w.slow} EMA + VIX under 20</span></h2>
-   <div class="name">${w.state}</div><div class="risk">${w.npass} of ${n} passing</div>
-   ${w.raw_state!==w.state?`<div class="note-box" style="margin:10px 0 0">Raw: ${w.raw_state}, confirming ${w.pending}/${w.confirm}</div>`:""}
+   <div class="name">${lab(w.state)}</div><div class="risk">${w.npass} of ${n} passing</div>
+   ${w.raw_state!==w.state?`<div class="note-box" style="margin:10px 0 0">Raw: ${lab(w.raw_state)}, confirming ${w.pending}/${w.confirm}</div>`:""}
    <div style="margin-top:10px">
    ${row(1,w.c0,`QQQ closes above its ${w.fast}-day EMA`,`Close ${nf(w.c0.va)} vs ${w.fast} EMA ${nf(w.c0.vb)} &middot; gap ${gap(w.c0)}`)}
    ${row(2,w.c1,`QQQ closes above its ${w.mid}-day EMA`,`Close ${nf(w.c1.va)} vs ${w.mid} EMA ${nf(w.c1.vb)} &middot; gap ${gap(w.c1)}`)}
@@ -255,13 +256,13 @@ $("asof").textContent=D.asof_pretty; $("gen").textContent="Last updated "+D.gene
    <div class="meta-row" style="margin-top:6px">
      <div><div class="k">Days in confirmed state</div><div class="v">${w.days}</div></div>
      <div><div class="k">${w.prev?"Flipped to this state":"In this state since"}</div><div class="v">${dd}</div></div>
-     ${w.prev?`<div><div class="k">Previous state</div><div class="v" style="color:${map[w.prev]}">${w.prev}</div></div>`:""}
+     ${w.prev?`<div><div class="k">Previous state</div><div class="v" style="color:${map[w.prev]}">${lab(w.prev)}</div></div>`:""}
    </div>
    <div class="rules-box"><div class="rb-t">Rules</div>
-     <div><b class="green">RUN IT</b> = all ${n} conditions pass:</div>
+     <div><b class="green">Clear</b> = all ${n} conditions pass:</div>
      <ol><li>QQQ closes above its ${w.fast}-day EMA</li><li>QQQ closes above its ${w.mid}-day EMA</li><li>QQQ ${w.fast} EMA above ${w.mid} EMA</li><li>QQQ ${w.mid} EMA above ${w.slow} EMA</li>${w.c4?`<li>VIX closes under ${w.c4.threshold}</li>`:""}</ol>
      <div><b class="amber">BASE HITS</b> = 1 to ${n-1} conditions pass, in any combination.</div>
-     <div><b class="red">DAY TRADES ONLY</b> = all ${n} conditions fail (0 of ${n}).</div>
+     <div><b class="red">Defense</b> = all ${n} conditions fail (0 of ${n}).</div>
      <div>The light only changes after ${w.confirm} closes in a row on the new state.</div></div>
    <div class="sub" style="margin-top:8px">QQQ close ${nf(w.close)}. Days are trading days.</div>`;
 })();
@@ -317,7 +318,7 @@ $("asof").textContent=D.asof_pretty; $("gen").textContent="Last updated "+D.gene
 
 /* rules */
 (function(){
-  $("howto").innerHTML=`<p style="margin:0 0 8px"><b>QQQ Swing Filter rules:</b> RUN IT (green) when all 5 pass: (1) QQQ closes above its 10-day EMA, (2) QQQ closes above its 20-day EMA, (3) QQQ 10 EMA above 20 EMA, (4) QQQ 20 EMA above 50 EMA, (5) VIX closes under 20. BASE HITS (amber) when 1 to 4 conditions pass, in any combination. DAY TRADES ONLY (red) only when all 5 fail. The displayed light changes only after the raw state holds the new value for 3 closes in a row. Days in state and the flip date use the confirmed light.</p>
+  $("howto").innerHTML=`<p style="margin:0 0 8px"><b>QQQ Swing Filter rules:</b> Clear (green) when all 5 pass: (1) QQQ closes above its 10-day EMA, (2) QQQ closes above its 20-day EMA, (3) QQQ 10 EMA above 20 EMA, (4) QQQ 20 EMA above 50 EMA, (5) VIX closes under 20. BASE HITS (amber) when 1 to 4 conditions pass, in any combination. Defense (red) only when all 5 fail. The displayed light changes only after the raw state holds the new value for 3 closes in a row. Days in state and the flip date use the confirmed light.</p>
   <p style="margin:0 0 8px"><b>My trading:</b> read-only IBKR Flex report, refreshed each weekday morning after IBKR overnight processing and with the after-close runs. Percent values only: equity curve, losing streak of closed trades (flag at 5), equity lower low (3% swing rule), drawdown from peak (flag at -10%), win rate, average win and loss %, profit factor and expectancy per trade. CAUTION when any flag is on.</p>
   <p style="margin:0 0 8px"><b>INDEX NEW HIGHS/LOW REGIME:</b> The QQQ chart is shaded BULL or BEAR from net new 52-week highs across Nasdaq-listed common stocks (new 52-week highs minus new 52-week lows). The shade turns green on the 3rd consecutive day of positive net, and red on the 3rd consecutive day of negative net. Otherwise the background is unshaded (no carry-forward). This is separate from the swing filter.</p>
   <p style="margin:0 0 8px"><b>MMFD, MMTW and MMFI:</b> the percent of Nasdaq, NYSE and NYSE American common stocks whose close is above their 5-day, 20-day and 50-day simple moving averages. These are the MarketMinds / TradingView / Barchart tickers, which cover a broad US common-stock universe (price above $2 and at least 6 months of history), not the S&amp;P 500 versions (S5FD, S5TW, S5FI). Prices come from Yahoo Finance. The 50% line is a reference only.</p>
