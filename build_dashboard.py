@@ -820,31 +820,173 @@ def confirm_state(raw, n):
     return pd.Series(out, index=raw.index)
 
 
-def expected_asof_after_close():
-    """On a weekday after 4:00 PM America/Chicago, today's date; otherwise None (no stale check)."""
-    now = dt.datetime.now(ZoneInfo("America/Chicago"))
-    if now.weekday() < 5 and (now.hour, now.minute) >= (16, 0):
-        return now.date()
-    return None
+# US equity market calendar. Holidays and early closes match the NYSE schedule.
+import functools
+
+def nth_weekday(y, m, wd, n):
+    d = dt.date(y, m, 1)
+    return d + dt.timedelta(days=(wd - d.weekday()) % 7 + 7 * (n - 1))
+
+def last_weekday(y, m, wd):
+    d = dt.date(y + (m == 12), m % 12 + 1, 1) - dt.timedelta(days=1)
+    return d - dt.timedelta(days=(d.weekday() - wd) % 7)
+
+def easter(y):
+    a = y % 19
+    b, c = divmod(y, 100)
+    d, e = divmod(b, 4)
+    f = (b + 8) // 25
+    g = (b - f + 1) // 3
+    h = (19 * a + b - d - g + 15) % 30
+    i, k = divmod(c, 4)
+    l = (32 + 2 * e + 2 * i - h - k) % 7
+    m = (a + 11 * h + 22 * l) // 451
+    month, day = divmod(h + l - 7 * m + 114, 31)
+    return dt.date(y, month, day + 1)
+
+def holidays(y, federal=False):
+    out = {}
+    fixed = [(1, 1, "New Year's Day"), (7, 4, 'Independence Day'), (12, 25, 'Christmas Day')]
+    if y >= (2021 if federal else 2022):
+        fixed.append((6, 19, 'Juneteenth'))
+    if federal:
+        fixed += [(11, 11, 'Veterans Day')]
+    for m, d, name in fixed:
+        x = dt.date(y, m, d)
+        if x.weekday() == 5:
+            if federal or (m, d) != (1, 1):
+                out[x - dt.timedelta(days=1)] = name
+        elif x.weekday() == 6:
+            out[x + dt.timedelta(days=1)] = name
+        else:
+            out[x] = name
+    for m, n, name in [(1, 3, 'Martin Luther King Jr. Day'), (2, 3, "Washington's Birthday"), (9, 1, 'Labor Day')]:
+        out[nth_weekday(y, m, 0, n)] = name
+    out[last_weekday(y, 5, 0)] = 'Memorial Day'
+    out[nth_weekday(y, 11, 3, 4)] = 'Thanksgiving Day'
+    if federal:
+        out[nth_weekday(y, 10, 0, 2)] = 'Columbus Day'
+    else:
+        out[easter(y) - dt.timedelta(days=2)] = 'Good Friday'
+    return out
+
+def is_trading(d):
+    return d.weekday() < 5 and d not in holidays(d.year)
+
+def close_time(d):
+    early = d == nth_weekday(d.year, 11, 3, 4) + dt.timedelta(days=1) or (d.month, d.day) == (12, 24) or ((d.month, d.day) == (7, 3) and dt.date(d.year, 7, 4).weekday() in (1, 2, 3, 4))
+    return dt.time(12, 0) if early and is_trading(d) else dt.time(15, 0)
+
+def prev_day(d):
+    d -= dt.timedelta(days=1)
+    while not is_trading(d):
+        d -= dt.timedelta(days=1)
+    return d
+
+def completed_day(now):
+    d = now.date()
+    if is_trading(d) and now.time() >= close_time(d):
+        return d
+    return prev_day(d)
+
+def expected_asof_after_close(now=None):
+    """Latest completed US trading session, including on mornings, weekends and holidays."""
+    now = now or dt.datetime.now(ZoneInfo("America/Chicago"))
+    return completed_day(now.astimezone(ZoneInfo("America/Chicago")))
+
+
+def session_close(d):
+    return dt.datetime.combine(d, close_time(d), ZoneInfo("America/Chicago"))
+
+
+def read_previous_dashboard():
+    try:
+        text = open(OUT, encoding="utf-8").read()
+        m = re.search(r"const D\s*=\s*", text)
+        return json.JSONDecoder().raw_decode(text[m.end():])[0]
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+def previous_data_final(d):
+    """False if the previous dashboard captured a session before that session closed."""
+    try:
+        day = dt.date.fromisoformat(d["asof"])
+        if d.get("fetched_at_ct"):
+            fetched = dt.datetime.fromisoformat(d["fetched_at_ct"])
+        else:
+            s = d["generated"].rsplit(" ", 1)[0]
+            fetched = dt.datetime.strptime(s, "%a %b %d, %Y %I:%M %p").replace(tzinfo=ZoneInfo("America/Chicago"))
+        return fetched >= session_close(day)
+    except (KeyError, ValueError, TypeError, AttributeError):
+        return False
+
+
+def invalidate_partial_breadth(now):
+    prev = read_previous_dashboard()
+    if not prev or previous_data_final(prev):
+        return
+    day = prev.get("asof")
+    try:
+        d = dt.date.fromisoformat(day)
+    except (TypeError, ValueError):
+        return
+    if now < session_close(d):
+        return
+    # The previous build saved intraday breadth for this date. Recompute it after the close.
+    import csv
+    for path in (NHNL_CACHE, MM_CACHE):
+        if os.path.exists(path):
+            with open(path, encoding="utf-8", newline="") as f:
+                rows = f.read().splitlines(keepends=True)
+            kept = rows[:1] + [r for r in rows[1:] if r.split(",", 1)[0] < day]
+            with open(path, "w", encoding="utf-8", newline="") as f:
+                f.writelines(kept)
+            print(f"Recomputing intraday breadth cache for {day}: {os.path.basename(path)}")
+
+
+def fail_stale(details, expected):
+    print(f"REFRESH_STATUS=stale expected={expected}")
+    print(f"STALE: {details}; expected completed session {expected}. Dashboard was not updated.")
+    raise SystemExit(2)
 
 
 def main():
+    # Use the start of the fetch: a fetch that crosses the close may contain intraday prices.
+    fetched_at = dt.datetime.now(ZoneInfo("America/Chicago"))
     series, meta, gaps = load()
     expected = expected_asof_after_close()
+
+    def prices_current(ss, exp):
+        for tk in ("SPY", "QQQ"):
+            v = ss.get(tk)
+            if v is None or len(v) == 0 or v.index[-1].date() < exp:
+                return False
+            # Check the completed session itself as well as the latest bar.
+            completed = v[v.index.date == exp]
+            if completed.empty:
+                return False
+            price = float(completed.iloc[-1])
+            if not np.isfinite(price) or price <= 0:
+                return False
+        return True
+
     for attempt in range(3):
+        expected = expected_asof_after_close()
         q_asof = series["QQQ"].index[-1].date() if "QQQ" in series else None
-        if "SPY" in series and "QQQ" in series and (expected is None or q_asof >= expected):
+        if prices_current(series, expected) and fetched_at >= session_close(expected):
             break
         print(f"Data incomplete or stale (QQQ asof={q_asof}, expected={expected}); retry {attempt + 1}/3 in 20s")
         time.sleep(20)
+        fetched_at = dt.datetime.now(ZoneInfo("America/Chicago"))
         series, meta, gaps = load()
     if "SPY" not in series or "QQQ" not in series:
         sys.exit("FATAL: SPY or QQQ could not be fetched; cannot build.")
-    q_asof = series["QQQ"].index[-1].date()
-    if expected is not None and q_asof < expected:
-        print(f"REFRESH_STATUS=stale asof={q_asof} expected={expected}")
-    else:
-        print(f"REFRESH_STATUS=ok asof={q_asof}")
+    expected = expected_asof_after_close()
+    if not prices_current(series, expected):
+        details = ", ".join(f"{tk} latest bar={series[tk].index[-1].date()}" for tk in ("QQQ", "SPY"))
+        fail_stale(details, expected)
+    invalidate_partial_breadth(dt.datetime.now(ZoneInfo("America/Chicago")))
     idx = series["SPY"].index
     # align everything to SPY trading calendar (BTC etc. forward-filled over weekends/holidays)
     P = pd.DataFrame({k: v.reindex(idx.union(v.index)).ffill(limit=5).reindex(idx) for k, v in series.items()})
@@ -1043,6 +1185,29 @@ def main():
         if isinstance(o, (list, tuple)):
             return [jsonable(v) for v in o]
         return o
+    expected = expected_asof_after_close()
+    problems = []
+    if data["asof"] < expected.isoformat():
+        problems.append(f"dashboard asof={data['asof']}")
+    if fetched_at < session_close(expected) and data["asof"] >= expected.isoformat():
+        problems.append("prices were fetched before the completed session closed")
+    mm_date = mm.get("asof") if isinstance(mm, dict) else None
+    if not mm.get("ok") or not mm_date or mm_date < expected.isoformat():
+        problems.append(f"MM breadth asof={mm_date}")
+    if not nhnl_raw.get("ok"):
+        problems.append("Nasdaq highs/lows unavailable")
+    else:
+        net_values = nhnl_raw["net"]
+        ts = pd.Timestamp(expected)
+        if ts not in net_values.index or pd.isna(net_values.loc[ts]):
+            problems.append(f"Nasdaq highs/lows missing {expected}")
+    if problems:
+        fail_stale("; ".join(problems), expected)
+    asof_day = dt.date.fromisoformat(data["asof"])
+    data["fetched_at_ct"] = fetched_at.isoformat(timespec="seconds")
+    data["market_data_final"] = fetched_at >= session_close(asof_day)
+    print(f"REFRESH_STATUS=ok asof={data['asof']} expected={expected} final={str(data['market_data_final']).lower()}")
+
     html = open(TEMPLATE, encoding="utf-8").read()
     html = html.replace("/*__DATA__*/null", json.dumps(jsonable(data), separators=(",", ":"), allow_nan=False))
     out = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else OUT
@@ -1053,5 +1218,23 @@ def main():
     for g in gaps: print("GAP:", g)
 
 
+def guarded_main():
+    """Restore the previous dashboard and breadth caches if any part of the build fails."""
+    out = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else OUT
+    paths = list(dict.fromkeys([out, NHNL_CACHE, MM_CACHE, NYMO_CACHE]))
+    before = {p: open(p, "rb").read() if os.path.exists(p) else None for p in paths}
+    try:
+        main()
+    except BaseException:
+        for p, content in before.items():
+            if content is None:
+                if os.path.exists(p):
+                    os.remove(p)
+            else:
+                with open(p, "wb") as f:
+                    f.write(content)
+        raise
+
+
 if __name__ == "__main__":
-    main()
+    guarded_main()
